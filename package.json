@@ -1,0 +1,16 @@
+{
+  "name": "openreel-monorepo",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w packages/shared && npm run build -w apps/extension",
+    "dev:ext": "npm run dev -w apps/extension",
+    "dev:watch": "npm run dev -w apps/watch-worker",
+    "typecheck": "npm run typecheck -w packages/shared && npm run typecheck -w apps/extension && npm run typecheck -w apps/watch-worker",
+    "test": "npm run test -w packages/shared"
+  }
+}
