@@ -199,7 +199,7 @@ function createVideoTrak(trackId: number, video: VideoTrackInit): Uint8Array {
 
   const vmhd = fullBox('vmhd', 0, 1, u16(0), u16(0), u16(0), u16(0));
   const minf = box('minf', vmhd, createDinf(), createEmptySampleTables(avc1));
-  const mdia = box('mdia', createMdhd(video.timescale), createHdlr('vide', 'OpenReel Video'), minf);
+  const mdia = box('mdia', createMdhd(video.timescale), createHdlr('vide', 'YouCap Video'), minf);
   return box('trak', createTkhd(trackId, video.width, video.height, false), mdia);
 }
 
@@ -251,7 +251,7 @@ function createAudioTrak(trackId: number, audio: AudioTrackInit): Uint8Array {
 
   const smhd = fullBox('smhd', 0, 0, u16(0), u16(0));
   const minf = box('minf', smhd, createDinf(), createEmptySampleTables(mp4a));
-  const mdia = box('mdia', createMdhd(audio.sampleRate), createHdlr('soun', 'OpenReel Audio'), minf);
+  const mdia = box('mdia', createMdhd(audio.sampleRate), createHdlr('soun', 'YouCap Audio'), minf);
   return box('trak', createTkhd(trackId, 0, 0, true), mdia);
 }
 

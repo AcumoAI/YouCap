@@ -14,12 +14,12 @@ export interface S3StorageConfig {
   secretAccessKey: string;
   /** Public base URL where bucket objects are readable, e.g. https://pub-xxx.r2.dev or https://videos.yourdomain.com */
   publicBaseUrl: string;
-  /** Optional key prefix inside the bucket (default: "openreel") */
+  /** Optional key prefix inside the bucket (default: "youcap") */
   keyPrefix?: string;
 }
 
 export interface WatchServiceConfig {
-  /** Base URL of the hosted Cloudflare Worker watch app, e.g. https://watch.openreel.dev or http://localhost:8787 */
+  /** Base URL of the hosted Cloudflare Worker watch app, e.g. https://watch.youcap.dev or http://localhost:8787 */
   baseUrl: string;
   /** Whether to automatically register a short link on the hosted watch service */
   enabled: boolean;

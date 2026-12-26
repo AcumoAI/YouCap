@@ -8,7 +8,7 @@ import {
   type S3StorageConfig,
   type VideoMeta,
   type WatchServiceConfig,
-} from '@openreel/shared';
+} from '@youcap/shared';
 import { OpfsSessionStore, type OpfsSessionManifest } from './opfs';
 
 export interface UploadTelemetry {

@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "OpenReel — BYOS Screen Recorder",
+  "name": "YouCap — BYOS Screen Recorder",
   "version": "0.1.0",
   "description": "Fast, zero-bloat Loom alternative. Streams live HLS recordings straight to your own Cloudflare R2 or S3 bucket.",
   "permissions": [
@@ -17,7 +17,7 @@
   ],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "OpenReel — Record to R2/S3",
+    "default_title": "YouCap — Record to R2/S3",
     "default_icon": {
       "16": "icons/icon16.png",
       "48": "icons/icon48.png",

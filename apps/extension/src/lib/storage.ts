@@ -4,9 +4,10 @@ import {
   type ExtensionSettings,
   type S3StorageConfig,
   type VideoMeta,
-} from '@openreel/shared';
+} from '@youcap/shared';
 
-const SETTINGS_KEY = 'openreel_settings_v1';
+const SETTINGS_KEY = 'youcap_settings_v1';
+const LEGACY_SETTINGS_KEY = 'openreel_settings_v1';
 
 export const DEFAULT_SETTINGS: ExtensionSettings = {
   storage: null,
@@ -21,8 +22,12 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
 };
 
 export async function loadSettings(): Promise<ExtensionSettings> {
-  const result = await chrome.storage.local.get(SETTINGS_KEY);
-  const stored = result[SETTINGS_KEY] as Partial<ExtensionSettings> | undefined;
+  const result = await chrome.storage.local.get([SETTINGS_KEY, LEGACY_SETTINGS_KEY]);
+  let stored = result[SETTINGS_KEY] as Partial<ExtensionSettings> | undefined;
+  if (!stored && result[LEGACY_SETTINGS_KEY]) {
+    stored = result[LEGACY_SETTINGS_KEY] as Partial<ExtensionSettings>;
+    await chrome.storage.local.set({ [SETTINGS_KEY]: stored });
+  }
   if (!stored) return { ...DEFAULT_SETTINGS };
   return {
     ...DEFAULT_SETTINGS,
@@ -84,7 +89,7 @@ export async function testStorageConnection(
 ): Promise<ConnectionCheckStep[]> {
   const client = new S3Client(storage);
   const probeKey = buildObjectKey(storage, `_healthcheck/${Date.now()}.txt`);
-  const probeBody = `openreel-ok-${crypto.randomUUID()}`;
+  const probeBody = `youcap-ok-${crypto.randomUUID()}`;
   const steps: ConnectionCheckStep[] = [];
 
   let publicUrl = '';

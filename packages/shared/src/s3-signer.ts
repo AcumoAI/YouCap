@@ -95,7 +95,7 @@ export function normalizeBaseUrl(url: string): string {
 }
 
 export function buildObjectKey(config: S3StorageConfig, relativePath: string): string {
-  const prefix = (config.keyPrefix ?? 'openreel').replace(/^\/+|\/+$/g, '');
+  const prefix = (config.keyPrefix ?? 'youcap').replace(/^\/+|\/+$/g, '');
   const cleanRel = relativePath.replace(/^\/+/, '');
   return prefix ? `${prefix}/${cleanRel}` : cleanRel;
 }

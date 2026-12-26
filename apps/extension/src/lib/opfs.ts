@@ -1,6 +1,6 @@
-import type { HlsSegmentEntry } from '@openreel/shared';
+import type { HlsSegmentEntry } from '@youcap/shared';
 
-const SESSIONS_DIR = 'openreel-sessions';
+const SESSIONS_DIR = 'youcap-sessions';
 
 export interface OpfsSessionManifest {
   videoId: string;

@@ -2,7 +2,7 @@ import type {
   CreateShortLinkRequest,
   CreateShortLinkResponse,
   UpdateShortLinkRequest,
-} from '@openreel/shared';
+} from '@youcap/shared';
 import {
   generateManageSecret,
   generateShortId,
@@ -73,7 +73,7 @@ export default {
       }
 
       if (request.method === 'GET' && pathname === '/health') {
-        return json({ ok: true, service: 'openreel-watch' });
+        return json({ ok: true, service: 'youcap-watch' });
       }
 
       // POST /api/videos — register a short link pointing to the user's R2/S3 HLS manifest

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { ExtensionSettings, VideoMeta } from '@openreel/shared';
+import type { ExtensionSettings, VideoMeta } from '@youcap/shared';
 import type { WebcamCorner } from '../lib/compositor';
 import { LiveHlsUploader, type UploadTelemetry } from '../lib/hls-uploader';
 import { OpfsSessionStore, type OpfsSessionManifest } from '../lib/opfs';
@@ -141,8 +141,8 @@ export function Recorder() {
         void handleStop();
       }
     };
-    window.addEventListener('openreel-stream-ended', onStreamEnded);
-    return () => window.removeEventListener('openreel-stream-ended', onStreamEnded);
+    window.addEventListener('youcap-stream-ended', onStreamEnded);
+    return () => window.removeEventListener('youcap-stream-ended', onStreamEnded);
   }, [status]);
 
   const formatTimer = (sec: number) => {
@@ -279,7 +279,7 @@ export function Recorder() {
       <div className="header">
         <div className="brand">
           <span className="brand-dot" />
-          OpenReel Studio
+          YouCap Studio
           {status === 'recording' && (
             <span className="badge rec">● LIVE {formatTimer(elapsedSec)}</span>
           )}

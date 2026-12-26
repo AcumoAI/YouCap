@@ -31,7 +31,7 @@ export async function openFloatingBubble(options: {
   }
 
   const doc = pipWin.document;
-  doc.title = 'OpenReel';
+  doc.title = 'YouCap';
   doc.head.innerHTML = `
     <style>
       * { box-sizing: border-box; margin: 0; padding: 0; }

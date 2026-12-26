@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import type { ExtensionSettings, S3StorageConfig, StorageProvider } from '@openreel/shared';
+import type { ExtensionSettings, S3StorageConfig, StorageProvider } from '@youcap/shared';
 import {
   DEFAULT_SETTINGS,
   loadSettings,
@@ -38,7 +38,7 @@ export function Options() {
   const [accessKeyId, setAccessKeyId] = useState('');
   const [secretAccessKey, setSecretAccessKey] = useState('');
   const [publicBaseUrl, setPublicBaseUrl] = useState('');
-  const [keyPrefix, setKeyPrefix] = useState('openreel');
+  const [keyPrefix, setKeyPrefix] = useState('youcap');
   const [watchUrl, setWatchUrl] = useState('http://localhost:8787');
   const [watchEnabled, setWatchEnabled] = useState(true);
 
@@ -59,7 +59,7 @@ export function Options() {
         setAccessKeyId(s.storage.accessKeyId);
         setSecretAccessKey(s.storage.secretAccessKey);
         setPublicBaseUrl(s.storage.publicBaseUrl);
-        setKeyPrefix(s.storage.keyPrefix ?? 'openreel');
+        setKeyPrefix(s.storage.keyPrefix ?? 'youcap');
       }
       setWatchUrl(s.watchService.baseUrl);
       setWatchEnabled(s.watchService.enabled);
@@ -74,7 +74,7 @@ export function Options() {
     accessKeyId: accessKeyId.trim(),
     secretAccessKey: secretAccessKey.trim(),
     publicBaseUrl: publicBaseUrl.trim(),
-    keyPrefix: keyPrefix.trim() || 'openreel',
+    keyPrefix: keyPrefix.trim() || 'youcap',
   });
 
   const ensureOriginPermissions = async (cfg: S3StorageConfig) => {
@@ -132,7 +132,7 @@ export function Options() {
       <div className="header">
         <div className="brand">
           <span className="brand-dot" />
-          OpenReel — BYOS Storage Setup
+          YouCap — BYOS Storage Setup
         </div>
         <button
           className="btn btn-primary"
@@ -198,7 +198,7 @@ export function Options() {
               <input
                 className="input"
                 required
-                placeholder="my-openreel-videos"
+                placeholder="my-youcap-videos"
                 value={bucket}
                 onChange={(e) => setBucket(e.target.value)}
               />
@@ -243,7 +243,7 @@ export function Options() {
             <label>Folder Prefix (optional)</label>
             <input
               className="input"
-              placeholder="openreel"
+              placeholder="youcap"
               value={keyPrefix}
               onChange={(e) => setKeyPrefix(e.target.value)}
             />

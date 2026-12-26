@@ -37,19 +37,19 @@ export function renderWatchPage(data: WatchPageData): string {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${safeTitle} — OpenReel</title>
-  <meta name="description" content="Watch ${safeTitle} (${durationLabel}) — hosted directly from creator-owned storage via OpenReel." />
+  <title>${safeTitle} — YouCap</title>
+  <meta name="description" content="Watch ${safeTitle} (${durationLabel}) — hosted directly from creator-owned storage via YouCap." />
   <link rel="canonical" href="${safeCanonical}" />
 
   <meta property="og:type" content="video.other" />
   <meta property="og:title" content="${safeTitle}" />
-  <meta property="og:description" content="Duration ${durationLabel} · Instant BYOS playback via OpenReel" />
+  <meta property="og:description" content="Duration ${durationLabel} · Instant BYOS playback via YouCap" />
   <meta property="og:url" content="${safeCanonical}" />
   ${safeThumb ? `<meta property="og:image" content="${safeThumb}" />` : ''}
 
   <meta name="twitter:card" content="${safeThumb ? 'summary_large_image' : 'summary'}" />
   <meta name="twitter:title" content="${safeTitle}" />
-  <meta name="twitter:description" content="Duration ${durationLabel} · OpenReel" />
+  <meta name="twitter:description" content="Duration ${durationLabel} · YouCap" />
   ${safeThumb ? `<meta name="twitter:image" content="${safeThumb}" />` : ''}
 
   <style>
@@ -162,7 +162,7 @@ export function renderWatchPage(data: WatchPageData): string {
 <body>
   <div class="wrap">
     <div class="topbar">
-      <a class="brand" href="/"><span class="dot"></span>OpenReel</a>
+      <a class="brand" href="/"><span class="dot"></span>YouCap</a>
       <span class="sub">Zero-bloat BYOS playback</span>
     </div>
 
@@ -272,7 +272,7 @@ export function renderLandingPage(): string {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>OpenReel — BYOS Screen Recorder Watch Service</title>
+  <title>YouCap — BYOS Screen Recorder Watch Service</title>
   <style>
     body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #09090b; color: #f4f4f5; font-family: system-ui, sans-serif; }
     .box { max-width: 540px; padding: 32px; border-radius: 14px; background: #121216; border: 1px solid #27272f; }
@@ -283,9 +283,9 @@ export function renderLandingPage(): string {
 </head>
 <body>
   <div class="box">
-    <h1>OpenReel Watch Service</h1>
-    <p>Lightweight edge watch pages &amp; short links for OpenReel BYOS recordings. Video bytes stream directly from each creator's own Cloudflare R2 or S3 bucket — zero video files are stored here.</p>
-    <p>Configure this URL inside the OpenReel Chrome Extension under <code>Storage Setup → Hosted Watch Page</code>.</p>
+    <h1>YouCap Watch Service</h1>
+    <p>Lightweight edge watch pages &amp; short links for YouCap BYOS recordings. Video bytes stream directly from each creator's own Cloudflare R2 or S3 bucket — zero video files are stored here.</p>
+    <p>Configure this URL inside the YouCap Chrome Extension under <code>Storage Setup → Hosted Watch Page</code>.</p>
   </div>
 </body>
 </html>`;

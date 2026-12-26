@@ -3,7 +3,7 @@ import {
   type S3StorageConfig,
   type VideoMeta,
   type WatchServiceConfig,
-} from '@openreel/shared';
+} from '@youcap/shared';
 import { VideoCompositor, type WebcamCorner } from './compositor';
 import {
   buildAacLcAudioSpecificConfig,
@@ -238,7 +238,7 @@ export class LiveRecorderEngine {
 
     this.screenStream.getVideoTracks()[0]?.addEventListener('ended', () => {
       // User clicked Chrome's "Stop sharing" banner
-      window.dispatchEvent(new CustomEvent('openreel-stream-ended'));
+      window.dispatchEvent(new CustomEvent('youcap-stream-ended'));
     });
 
     // Use a bundled MV3-safe Web Worker timer so Chrome does not throttle FPS when switching away to VS Code / other tabs

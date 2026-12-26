@@ -1,4 +1,4 @@
-# OpenReel — BYOS Live HLS Screen Recorder
+# YouCap — BYOS Live HLS Screen Recorder
 
 A fast, zero-bloat Loom alternative built as a Chrome MV3 Extension + lightweight Cloudflare Worker watch page.
 
@@ -38,7 +38,7 @@ npm.cmd run dev:watch
 The local watch service runs at `http://localhost:8787`.
 
 ### 4. Deploy the Watch Worker to Cloudflare
-1. Create a D1 database: `npx.cmd wrangler d1 create openreel-watch` (run inside `apps/watch-worker`)
+1. Create a D1 database: `npx.cmd wrangler d1 create youcap-watch` (run inside `apps/watch-worker`)
 2. Put the returned `database_id` into `apps/watch-worker/wrangler.jsonc`
 3. Apply remote migrations: `npm.cmd run db:migrate:remote -w apps/watch-worker`
 4. Deploy: `npm.cmd run deploy -w apps/watch-worker`

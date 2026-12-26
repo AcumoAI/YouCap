@@ -15,7 +15,7 @@ test('signS3Request produces deterministic AWS4-HMAC-SHA256 signature', async ()
     },
     {
       method: 'PUT',
-      key: 'openreel/test/init.mp4',
+      key: 'youcap/test/init.mp4',
       body: new Uint8Array([1, 2, 3, 4]),
       contentType: 'video/mp4',
       now: new Date('2026-12-26T00:00:00.000Z'),
@@ -24,7 +24,7 @@ test('signS3Request produces deterministic AWS4-HMAC-SHA256 signature', async ()
 
   assert.equal(
     signed.url,
-    'https://1234567890abcdef.r2.cloudflarestorage.com/my-videos/openreel/test/init.mp4'
+    'https://1234567890abcdef.r2.cloudflarestorage.com/my-videos/youcap/test/init.mp4'
   );
   assert.match(
     signed.headers.Authorization!,

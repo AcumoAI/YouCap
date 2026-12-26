@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import type { ExtensionSettings, VideoMeta } from '@openreel/shared';
+import type { ExtensionSettings, VideoMeta } from '@youcap/shared';
 import { listBucketVideos, loadSettings } from '../lib/storage';
 
 export function Popup() {
@@ -52,7 +52,7 @@ export function Popup() {
       <div className="header">
         <div className="brand">
           <span className="brand-dot" />
-          OpenReel
+          YouCap
         </div>
         <button className="btn btn-sm" onClick={openOptions}>
           Storage Setup
