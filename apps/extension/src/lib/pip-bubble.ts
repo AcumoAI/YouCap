@@ -12,8 +12,6 @@ export interface FloatingBubbleHandle {
  * Opens an always-on-top Chrome Document Picture-in-Picture window containing
  * a circular live webcam preview, live REC timer, and a Stop button that floats
  * over Chrome tabs and desktop apps (VS Code, Terminal, Figma, etc.).
- *
- * Must be invoked directly inside a user gesture (e.g. clicking "Start Recording").
  */
 export async function openFloatingBubble(options: {
   cameraStream: MediaStream | null;
@@ -25,7 +23,7 @@ export async function openFloatingBubble(options: {
 
   let pipWin: Window;
   try {
-    pipWin = await docPiP.requestWindow({ width: 220, height: 268 });
+    pipWin = await docPiP.requestWindow({ width: 220, height: 266 });
   } catch {
     return null;
   }
@@ -38,9 +36,9 @@ export async function openFloatingBubble(options: {
       html, body {
         width: 100%;
         height: 100%;
-        background: #09090b;
-        color: #f4f4f5;
-        font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
+        background: #161616;
+        color: #ededed;
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -51,17 +49,15 @@ export async function openFloatingBubble(options: {
         user-select: none;
       }
       .bubble {
-        width: 168px;
-        height: 168px;
+        width: 164px;
+        height: 164px;
         border-radius: 50%;
         overflow: hidden;
-        border: 3px solid rgba(255, 255, 255, 0.88);
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
-        background: #18181b;
+        border: 2px solid #383838;
+        background: #121212;
         display: flex;
         align-items: center;
         justify-content: center;
-        position: relative;
       }
       video {
         width: 100%;
@@ -72,43 +68,46 @@ export async function openFloatingBubble(options: {
       }
       .no-cam {
         font-size: 12px;
-        color: #a1a1aa;
-        text-align: center;
-        padding: 12px;
+        color: #6e6e6e;
       }
       .bar {
         display: flex;
         align-items: center;
         gap: 10px;
-        background: #121216;
-        border: 1px solid #27272f;
-        border-radius: 999px;
-        padding: 6px 10px 6px 12px;
+        background: #1c1c1c;
+        border: 1px solid #2a2a2a;
+        border-radius: 6px;
+        padding: 5px 8px 5px 10px;
       }
       .rec-dot {
-        width: 8px;
-        height: 8px;
+        width: 6px;
+        height: 6px;
         border-radius: 50%;
-        background: #ef4444;
-        box-shadow: 0 0 8px #ef4444;
+        background: #e5484d;
+        animation: blink 1.2s ease-in-out infinite;
+      }
+      @keyframes blink {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.35; }
       }
       .timer {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
         font-variant-numeric: tabular-nums;
-        font-size: 13px;
-        font-weight: 700;
-        min-width: 42px;
+        font-size: 12px;
+        font-weight: 600;
+        min-width: 38px;
       }
       .stop-btn {
-        background: #ef4444;
-        color: #fff;
-        border: none;
-        border-radius: 999px;
-        padding: 5px 12px;
-        font-size: 12px;
-        font-weight: 700;
+        background: #4c1d20;
+        color: #fecaca;
+        border: 1px solid #7f2b30;
+        border-radius: 5px;
+        padding: 4px 10px;
+        font-size: 11.5px;
+        font-weight: 600;
         cursor: pointer;
       }
-      .stop-btn:hover { background: #dc2626; }
+      .stop-btn:hover { background: #612226; border-color: #e5484d; }
     </style>
   `;
 

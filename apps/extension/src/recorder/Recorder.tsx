@@ -8,6 +8,7 @@ import { LiveRecorderEngine } from '../lib/recorder-engine';
 import { loadSettings } from '../lib/storage';
 
 type RecorderStatus = 'idle' | 'recording' | 'finalizing' | 'done';
+const CORNERS: WebcamCorner[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
 
 export function Recorder() {
   const [settings, setSettings] = useState<ExtensionSettings | null>(null);
@@ -74,7 +75,6 @@ export function Recorder() {
     void refreshDevices();
   }, []);
 
-  // Keep a live circular webcam preview running in Studio while idle so user can verify their camera before recording
   useEffect(() => {
     if (status === 'recording' || status === 'finalizing') return;
 
@@ -161,7 +161,6 @@ export function Recorder() {
     setResult(null);
     setElapsedSec(0);
 
-    // Open the always-on-top Floating Bubble PiP window immediately inside the click gesture
     let pipHandle: FloatingBubbleHandle | null = null;
     if (floatingBubble) {
       pipHandle = await openFloatingBubble({
@@ -171,7 +170,6 @@ export function Recorder() {
       pipHandleRef.current = pipHandle;
     }
 
-    // Hand off the already-warm camera stream to the recorder engine
     const handoffCamStream = includeCamera ? previewCamStreamRef.current : null;
     previewCamStreamRef.current = null;
 
@@ -273,307 +271,232 @@ export function Recorder() {
   };
 
   const formatMb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  const isBusy = status === 'recording' || status === 'finalizing';
 
   return (
-    <div className="container">
-      <div className="header">
-        <div className="brand">
-          <span className="brand-dot" />
-          YouCap Studio
-          {status === 'recording' && (
-            <span className="badge rec">● LIVE {formatTimer(elapsedSec)}</span>
-          )}
+    <div className="app-shell">
+      {/* Left Icon Rail */}
+      <aside className="icon-rail">
+        <div className="rail-logo" title="YouCap">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <circle cx="12" cy="12" r="5" fill="currentColor" />
+            <circle cx="12" cy="12" r="9.5" stroke="currentColor" strokeWidth="2" strokeOpacity="0.6" />
+          </svg>
         </div>
-        <div className="row">
-          {settings?.storage && (
-            <span className="badge ok">
-              {settings.storage.provider.toUpperCase()} · {settings.storage.bucket}
-            </span>
-          )}
-          <button className="btn btn-sm" onClick={() => void chrome.runtime.openOptionsPage()}>
-            Storage Settings
-          </button>
-        </div>
-      </div>
+        <button className="rail-btn active" title="Recording Studio">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+            <rect x="2" y="4" width="15" height="16" rx="2" />
+            <path d="M17 9l5-3v12l-5-3z" />
+          </svg>
+        </button>
+        <div className="rail-spacer" />
+        <button
+          className="rail-btn"
+          title="Storage & Settings"
+          onClick={() => void chrome.runtime.openOptionsPage()}
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+        </button>
+      </aside>
 
-      {recoverable.length > 0 && status === 'idle' && (
-        <div className="card" style={{ borderColor: 'rgba(250,204,21,0.4)' }}>
-          <div style={{ fontWeight: 600, marginBottom: 6 }}>
-            Interrupted Recording Found in Local OPFS Buffer
-          </div>
-          {recoverable.map((s) => (
-            <div className="video-item" key={s.videoId} style={{ marginTop: 8 }}>
-              <div className="video-meta">
-                <div className="video-title">{s.title}</div>
-                <div className="video-sub">
-                  {s.segments.length} segments buffered · {new Date(s.createdAt).toLocaleString()}
+      {/* Left Studio Controls Sidebar */}
+      <aside className="nav-sidebar nav-sidebar-wide">
+        <div className="sidebar-header">
+          <span>Studio</span>
+          {status === 'recording' ? (
+            <span className="tag tag-rec mono">
+              <span className="dot" />
+              {formatTimer(elapsedSec)}
+            </span>
+          ) : (
+            <span className="tag">HLS</span>
+          )}
+        </div>
+
+        <div className="sidebar-scroll">
+          <div className="nav-group" style={{ gap: 10 }}>
+            <div className="nav-group-label">Capture</div>
+            <div className="side-field">
+              <label>Recording Title</label>
+              <input
+                className="input"
+                disabled={isBusy}
+                placeholder="e.g. API walkthrough"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+            </div>
+
+            <div className="side-field">
+              <label>Encoding</label>
+              <div className="row" style={{ justifyContent: 'space-between' }}>
+                <div className="seg-group">
+                  {(['1080p', '720p'] as const).map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      className={`seg-item ${quality === q ? 'active' : ''}`}
+                      disabled={isBusy}
+                      onClick={() => setQuality(q)}
+                    >
+                      {q}
+                    </button>
+                  ))}
+                </div>
+                <div className="seg-group">
+                  {([30, 60] as const).map((rate) => (
+                    <button
+                      key={rate}
+                      type="button"
+                      className={`seg-item ${fps === rate ? 'active' : ''}`}
+                      disabled={isBusy}
+                      onClick={() => setFps(rate)}
+                    >
+                      {rate}fps
+                    </button>
+                  ))}
                 </div>
               </div>
-              <div className="row">
-                <button
-                  className="btn btn-primary btn-sm"
-                  disabled={recoveringId === s.videoId}
-                  onClick={() => void handleRecover(s)}
-                >
-                  {recoveringId === s.videoId ? 'Publishing…' : 'Recover & Publish'}
-                </button>
-                <button
-                  className="btn btn-sm"
-                  onClick={() => void handleDiscardRecovery(s.videoId)}
-                >
-                  Discard
-                </button>
-              </div>
             </div>
-          ))}
-        </div>
-      )}
+          </div>
 
-      <div className="preview-stage" style={{ position: 'relative' }}>
-        <div
-          ref={canvasHostRef}
-          style={{
-            width: '100%',
-            height: '100%',
-            display: status === 'recording' || status === 'finalizing' ? 'flex' : 'none',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        />
-        {status !== 'recording' && status !== 'finalizing' && (
-          <div style={{ textAlign: 'center', padding: 24 }}>
-            <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 6 }}>
-              {status === 'done' ? 'Recording Published' : 'Ready for Live HLS Capture'}
+          <div className="nav-divider" />
+
+          <div className="nav-group" style={{ gap: 8 }}>
+            <div className="nav-group-label">Inputs</div>
+
+            <div
+              className="side-toggle"
+              onClick={() => !isBusy && setIncludeCamera((v) => !v)}
+            >
+              <span>Camera</span>
+              <span className={`switch ${includeCamera ? 'checked' : ''}`} />
             </div>
-            <div className="muted" style={{ maxWidth: 460 }}>
-              4-second fMP4 segments stream directly to your bucket while you record — and a
-              floating webcam bubble + Stop button stays on top over VS Code &amp; browser tabs.
+            {includeCamera && cameras.length > 0 && (
+              <div className="side-field">
+                <select
+                  className="select"
+                  disabled={isBusy}
+                  value={selectedCameraId}
+                  onChange={(e) => setSelectedCameraId(e.target.value)}
+                >
+                  {cameras.map((c, i) => (
+                    <option key={c.deviceId || i} value={c.deviceId}>
+                      {c.label || `Camera ${i + 1}`}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div
+              className="side-toggle"
+              onClick={() => !isBusy && setIncludeMic((v) => !v)}
+            >
+              <span>Microphone</span>
+              <span className={`switch ${includeMic ? 'checked' : ''}`} />
             </div>
-            {cameraError && includeCamera && (
-              <div className="badge warn" style={{ marginTop: 12 }}>
-                Camera preview error: {cameraError}
+            {includeMic && mics.length > 0 && (
+              <div className="side-field">
+                <select
+                  className="select"
+                  disabled={isBusy}
+                  value={selectedMicId}
+                  onChange={(e) => setSelectedMicId(e.target.value)}
+                >
+                  {mics.map((m, i) => (
+                    <option key={m.deviceId || i} value={m.deviceId}>
+                      {m.label || `Microphone ${i + 1}`}
+                    </option>
+                  ))}
+                </select>
               </div>
             )}
           </div>
-        )}
 
-        {/* Live circular webcam preview while idle so you can confirm your camera before hitting Record */}
-        {includeCamera && status !== 'recording' && status !== 'finalizing' && (
-          <div
-            style={{
-              position: 'absolute',
-              width: 112,
-              height: 112,
-              borderRadius: '50%',
-              overflow: 'hidden',
-              border: '3px solid rgba(255,255,255,0.85)',
-              boxShadow: '0 8px 24px rgba(0,0,0,0.55)',
-              background: '#18181b',
-              ...(webcamCorner.includes('bottom') ? { bottom: 16 } : { top: 16 }),
-              ...(webcamCorner.includes('left') ? { left: 16 } : { right: 16 }),
-            }}
-          >
-            <video
-              ref={previewCamVideoRef}
-              muted
-              autoPlay
-              playsInline
-              style={{
-                width: '100%',
-                height: '100%',
-                objectFit: 'cover',
-                transform: 'scaleX(-1)',
-                display: 'block',
-              }}
-            />
-          </div>
-        )}
-      </div>
+          <div className="nav-divider" />
 
-      {error && (
-        <div className="card" style={{ borderColor: 'rgba(239,68,68,0.5)' }}>
-          <strong style={{ color: '#fca5a5' }}>Error:</strong> {error}
-        </div>
-      )}
+          <div className="nav-group" style={{ gap: 6 }}>
+            <div className="nav-group-label">Webcam Overlay</div>
 
-      {status === 'done' && result && (
-        <div className="card" style={{ borderColor: 'rgba(34,197,94,0.45)' }}>
-          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
-            <span className="badge ok">✓ Published Instantly ({result.segmentCount} HLS segments)</span>
-            <span className="muted">{formatTimer(result.durationSec)}</span>
-          </div>
-          <div className="row">
-            <input
-              className="input"
-              readOnly
-              value={result.shareUrl ?? result.manifestUrl}
-              style={{ flex: 1 }}
-            />
-            <button
-              className="btn btn-primary"
-              onClick={() => {
-                void navigator.clipboard.writeText(result.shareUrl ?? result.manifestUrl);
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1800);
-              }}
+            <div
+              className="side-toggle"
+              onClick={() => !isBusy && setFloatingBubble((v) => !v)}
             >
-              {copied ? 'Copied Link ✓' : 'Copy Share Link'}
-            </button>
-            <button
-              className="btn"
-              onClick={() => void chrome.tabs.create({ url: result.shareUrl ?? result.manifestUrl })}
-            >
-              Open Watch Page ↗
-            </button>
-          </div>
-        </div>
-      )}
+              <span>Floating PiP Window</span>
+              <span className={`switch ${floatingBubble ? 'checked' : ''}`} />
+            </div>
 
-      <div className="card">
-        <div className="grid-2">
-          <div className="field">
-            <label>Video Title</label>
-            <input
-              className="input"
-              disabled={status !== 'idle' && status !== 'done'}
-              placeholder="e.g. API refactor walkthrough"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          </div>
-          <div className="grid-2">
-            <div className="field">
-              <label>Resolution</label>
-              <select
-                className="select"
-                disabled={status === 'recording' || status === 'finalizing'}
-                value={quality}
-                onChange={(e) => setQuality(e.target.value as '1080p' | '720p')}
-              >
-                <option value="1080p">1080p (Crisp)</option>
-                <option value="720p">720p (Light)</option>
-              </select>
-            </div>
-            <div className="field">
-              <label>Framerate</label>
-              <select
-                className="select"
-                disabled={status === 'recording' || status === 'finalizing'}
-                value={fps}
-                onChange={(e) => setFps(Number(e.target.value) as 30 | 60)}
-              >
-                <option value={30}>30 FPS</option>
-                <option value={60}>60 FPS</option>
-              </select>
-            </div>
-          </div>
-        </div>
-
-        {(cameras.length > 0 || mics.length > 0) && (
-          <div className="grid-2">
-            <div className="field">
-              <label>Camera</label>
-              <select
-                className="select"
-                disabled={!includeCamera || status === 'recording' || status === 'finalizing'}
-                value={selectedCameraId}
-                onChange={(e) => setSelectedCameraId(e.target.value)}
-              >
-                {cameras.map((c, i) => (
-                  <option key={c.deviceId || i} value={c.deviceId}>
-                    {c.label || `Camera ${i + 1}`}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="field">
-              <label>Microphone</label>
-              <select
-                className="select"
-                disabled={!includeMic || status === 'recording' || status === 'finalizing'}
-                value={selectedMicId}
-                onChange={(e) => setSelectedMicId(e.target.value)}
-              >
-                {mics.map((m, i) => (
-                  <option key={m.deviceId || i} value={m.deviceId}>
-                    {m.label || `Microphone ${i + 1}`}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-        )}
-
-        <div className="row" style={{ justifyContent: 'space-between', marginTop: 4 }}>
-          <div className="row">
-            <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-              <input
-                type="checkbox"
-                disabled={status === 'recording'}
-                checked={includeCamera}
-                onChange={(e) => setIncludeCamera(e.target.checked)}
-              />
-              Camera
-            </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-              <input
-                type="checkbox"
-                disabled={status === 'recording'}
-                checked={includeMic}
-                onChange={(e) => setIncludeMic(e.target.checked)}
-              />
-              Mic
-            </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-              <input
-                type="checkbox"
-                disabled={status === 'recording'}
-                checked={floatingBubble}
-                onChange={(e) => setFloatingBubble(e.target.checked)}
-              />
-              Floating Bubble Window
-            </label>
             {includeCamera && (
               <>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={bakeBubbleInVideo}
-                    onChange={(e) => {
-                      const next = e.target.checked;
-                      setBakeBubbleInVideo(next);
-                      engineRef.current?.updateWebcamLayout(webcamCorner, webcamSizePct, next);
-                    }}
-                  />
-                  Bake Circle in Video
-                </label>
-                <select
-                  className="select"
-                  style={{ width: 'auto', padding: '5px 8px' }}
-                  value={webcamCorner}
-                  onChange={(e) => {
-                    const corner = e.target.value as WebcamCorner;
-                    setWebcamCorner(corner);
-                    engineRef.current?.updateWebcamLayout(corner, webcamSizePct, bakeBubbleInVideo);
+                <div
+                  className="side-toggle"
+                  onClick={() => {
+                    const next = !bakeBubbleInVideo;
+                    setBakeBubbleInVideo(next);
+                    engineRef.current?.updateWebcamLayout(webcamCorner, webcamSizePct, next);
                   }}
                 >
-                  <option value="bottom-left">Corner: Bottom Left</option>
-                  <option value="bottom-right">Corner: Bottom Right</option>
-                  <option value="top-left">Corner: Top Left</option>
-                  <option value="top-right">Corner: Top Right</option>
-                </select>
+                  <span>Bake Circle in Video</span>
+                  <span className={`switch ${bakeBubbleInVideo ? 'checked' : ''}`} />
+                </div>
+
+                <div className="side-toggle" style={{ cursor: 'default' }}>
+                  <span>Bubble Corner</span>
+                  <div className="corner-grid">
+                    {CORNERS.map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        className={`corner-cell ${webcamCorner === c ? 'active' : ''}`}
+                        title={c}
+                        onClick={() => {
+                          setWebcamCorner(c);
+                          engineRef.current?.updateWebcamLayout(c, webcamSizePct, bakeBubbleInVideo);
+                        }}
+                      />
+                    ))}
+                  </div>
+                </div>
               </>
             )}
           </div>
+        </div>
+      </aside>
+
+      {/* Main Studio Workspace */}
+      <div className="main-pane">
+        <header className="top-bar">
+          <div className="breadcrumbs">
+            <span>YouCap</span>
+            <span className="crumb-sep">/</span>
+            <span>{settings?.storage?.bucket || 'no-bucket'}</span>
+            <span className="crumb-sep">/</span>
+            <span className="crumb-current">{title.trim() || 'New Recording'}</span>
+          </div>
 
           <div className="row">
+            {settings?.storage ? (
+              <span className="tag tag-accent">
+                <span className="dot" />
+                {settings.storage.provider.toUpperCase()} Ready
+              </span>
+            ) : (
+              <button className="btn btn-sm" onClick={() => void chrome.runtime.openOptionsPage()}>
+                Connect Bucket
+              </button>
+            )}
+
             {status === 'recording' ? (
               <button className="btn btn-danger" onClick={() => void handleStop()}>
-                ■ Stop &amp; Copy Instant Link
+                ■ Stop &amp; Copy Link
               </button>
             ) : status === 'finalizing' ? (
               <button className="btn" disabled>
-                Finalizing HLS Playlist…
+                Finalizing…
               </button>
             ) : (
               <button className="btn btn-primary" onClick={() => void handleStart()}>
@@ -581,28 +504,186 @@ export function Recorder() {
               </button>
             )}
           </div>
-        </div>
+        </header>
 
-        {(status === 'recording' || status === 'finalizing') && (
-          <div
-            className="row"
-            style={{
-              marginTop: 14,
-              paddingTop: 12,
-              borderTop: '1px solid var(--border)',
-              justifyContent: 'space-between',
-            }}
-          >
-            <div className="muted">
-              Live R2 Stream: <strong>{telemetry.segmentsUploaded}</strong> /{' '}
-              {telemetry.segmentsCreated} segments uploaded · {formatMb(telemetry.bytesUploaded)}
-              {telemetry.inFlight > 0 ? ' · uploading…' : ' · synced'}
-            </div>
-            {telemetry.lastError && (
-              <span className="badge warn">{telemetry.lastError}</span>
+        <main className="content-scroll">
+          <div className="content-inner-wide">
+            {recoverable.length > 0 && status === 'idle' && (
+              <div className="panel" style={{ marginBottom: 18 }}>
+                <div className="panel-body" style={{ padding: 14 }}>
+                  <div className="callout callout-warn">
+                    <div>
+                      <div className="callout-title">Interrupted recording found in local OPFS buffer</div>
+                      <div className="callout-sub">
+                        {recoverable[0]!.title} · {recoverable[0]!.segments.length} segments buffered
+                      </div>
+                    </div>
+                    <div className="row">
+                      <button
+                        className="btn btn-primary btn-sm"
+                        disabled={recoveringId === recoverable[0]!.videoId}
+                        onClick={() => void handleRecover(recoverable[0]!)}
+                      >
+                        {recoveringId === recoverable[0]!.videoId ? 'Publishing…' : 'Recover & Publish'}
+                      </button>
+                      <button
+                        className="btn btn-sm"
+                        onClick={() => void handleDiscardRecovery(recoverable[0]!.videoId)}
+                      >
+                        Discard
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
             )}
+
+            {status === 'done' && result && (
+              <div className="panel" style={{ marginBottom: 18 }}>
+                <div className="panel-body" style={{ padding: 16 }}>
+                  <div className="callout callout-success" style={{ marginBottom: 12 }}>
+                    <div>
+                      <div className="callout-title">Published to {settings?.storage?.bucket}</div>
+                      <div className="callout-sub mono">
+                        {formatTimer(result.durationSec)} · {result.segmentCount} HLS segments · Link copied to clipboard
+                      </div>
+                    </div>
+                    <button
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => {
+                        setResult(null);
+                        setStatus('idle');
+                      }}
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                  <div className="input-group">
+                    <input
+                      className="input input-mono"
+                      readOnly
+                      value={result.shareUrl ?? result.manifestUrl}
+                    />
+                    <button
+                      className="btn btn-primary"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(result.shareUrl ?? result.manifestUrl);
+                        setCopied(true);
+                        setTimeout(() => setCopied(false), 1600);
+                      }}
+                    >
+                      {copied ? 'Copied ✓' : 'Copy Link'}
+                    </button>
+                    <button
+                      className="btn"
+                      onClick={() =>
+                        void chrome.tabs.create({ url: result.shareUrl ?? result.manifestUrl })
+                      }
+                    >
+                      Open Watch Page ↗
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {error && (
+              <div className="callout callout-danger" style={{ marginBottom: 18 }}>
+                <div>
+                  <div className="callout-title">Recording Error</div>
+                  <div className="callout-sub">{error}</div>
+                </div>
+              </div>
+            )}
+
+            {/* 16:9 Stage + Attached Telemetry Bar */}
+            <div className={`stage-frame stage-attached ${status === 'recording' ? 'is-recording' : ''}`}>
+              <div
+                ref={canvasHostRef}
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  display: isBusy ? 'flex' : 'none',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              />
+
+              {!isBusy && (
+                <div style={{ textAlign: 'center', padding: 28, maxWidth: 440 }}>
+                  <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 6 }}>
+                    {status === 'done' ? 'Ready for another take' : 'Live HLS Capture Ready'}
+                  </div>
+                  <div className="muted">
+                    Configure inputs in the left sidebar and click <strong>Start Recording</strong>.
+                    4-second fMP4 segments stream directly to your bucket as you record.
+                  </div>
+                  {cameraError && includeCamera && (
+                    <div style={{ marginTop: 12 }}>
+                      <span className="tag tag-warn">Camera: {cameraError}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {includeCamera && !isBusy && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    width: 112,
+                    height: 112,
+                    borderRadius: '50%',
+                    overflow: 'hidden',
+                    border: '2px solid rgba(255,255,255,0.85)',
+                    background: '#161616',
+                    ...(webcamCorner.includes('bottom') ? { bottom: 16 } : { top: 16 }),
+                    ...(webcamCorner.includes('left') ? { left: 16 } : { right: 16 }),
+                  }}
+                >
+                  <video
+                    ref={previewCamVideoRef}
+                    muted
+                    autoPlay
+                    playsInline
+                    style={{
+                      width: '100%',
+                      height: '100%',
+                      objectFit: 'cover',
+                      transform: 'scaleX(-1)',
+                      display: 'block',
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="stage-bar">
+              <div className="row mono" style={{ fontSize: 11.5 }}>
+                <span>{quality} · {fps}fps</span>
+                <span style={{ color: 'var(--border-strong)' }}>|</span>
+                <span>
+                  Stream: {telemetry.segmentsUploaded}/{telemetry.segmentsCreated} segments
+                </span>
+                <span style={{ color: 'var(--border-strong)' }}>|</span>
+                <span>{formatMb(telemetry.bytesUploaded)} uploaded</span>
+              </div>
+              <div>
+                {telemetry.lastError ? (
+                  <span className="tag tag-warn">{telemetry.lastError}</span>
+                ) : status === 'recording' ? (
+                  <span className="tag tag-rec mono">
+                    <span className="dot" />
+                    REC {formatTimer(elapsedSec)}
+                  </span>
+                ) : (
+                  <span className="muted" style={{ fontSize: 11.5 }}>
+                    OPFS buffer idle
+                  </span>
+                )}
+              </div>
+            </div>
           </div>
-        )}
+        </main>
       </div>
     </div>
   );
