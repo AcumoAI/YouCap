@@ -13,7 +13,8 @@ const LEGACY_SETTINGS_KEY = 'openreel_settings_v1';
 const LIBRARY_CACHE_KEY = 'youcap_library_cache_v1';
 
 export const DEFAULT_WATCH_BASE_URL =
-  (import.meta.env.VITE_WATCH_BASE_URL as string | undefined)?.trim() || 'http://localhost:8787';
+  (import.meta.env.VITE_WATCH_BASE_URL as string | undefined)?.trim() ||
+  'https://youcap-watch.jsigamony2003.workers.dev';
 
 export const DEFAULT_SETTINGS: ExtensionSettings = {
   storage: null,

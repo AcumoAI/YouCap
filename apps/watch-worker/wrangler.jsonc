@@ -15,7 +15,7 @@
     {
       "binding": "DB",
       "database_name": "youcap-watch",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "cb7e2277-3037-4f20-b079-9fdc355684f3",
       "migrations_dir": "migrations"
     }
   ]
