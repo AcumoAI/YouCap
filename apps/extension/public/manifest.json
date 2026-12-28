@@ -12,8 +12,7 @@
     "https://*.r2.dev/*"
   ],
   "optional_host_permissions": [
-    "https://*/*",
-    "http://localhost/*"
+    "https://*/*"
   ],
   "action": {
     "default_popup": "popup.html",

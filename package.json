@@ -8,6 +8,7 @@
   ],
   "scripts": {
     "build": "npm run build -w packages/shared && npm run build -w apps/extension",
+    "package:ext": "npm run build && node scripts/package-extension.mjs",
     "dev:ext": "npm run dev -w apps/extension",
     "dev:watch": "npm run dev -w apps/watch-worker",
     "typecheck": "npm run typecheck -w packages/shared && npm run typecheck -w apps/extension && npm run typecheck -w apps/watch-worker",

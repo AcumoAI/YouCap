@@ -12,10 +12,13 @@ const SETTINGS_KEY = 'youcap_settings_v1';
 const LEGACY_SETTINGS_KEY = 'openreel_settings_v1';
 const LIBRARY_CACHE_KEY = 'youcap_library_cache_v1';
 
+export const DEFAULT_WATCH_BASE_URL =
+  (import.meta.env.VITE_WATCH_BASE_URL as string | undefined)?.trim() || 'http://localhost:8787';
+
 export const DEFAULT_SETTINGS: ExtensionSettings = {
   storage: null,
   watchService: {
-    baseUrl: 'http://localhost:8787',
+    baseUrl: DEFAULT_WATCH_BASE_URL,
     enabled: true,
   },
   defaultQuality: '1080p',

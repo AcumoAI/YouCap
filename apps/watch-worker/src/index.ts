@@ -11,7 +11,7 @@ import {
   verifyHlsManifestUrl,
   verifySecretHash,
 } from './security';
-import { renderLandingPage, renderWatchPage } from './watch-page';
+import { renderLandingPage, renderPrivacyPage, renderWatchPage } from './watch-page';
 
 interface VideoRow {
   short_id: string;
@@ -70,6 +70,10 @@ export default {
     try {
       if (request.method === 'GET' && pathname === '/') {
         return html(renderLandingPage(), 200, 'public, max-age=300');
+      }
+
+      if (request.method === 'GET' && pathname === '/privacy') {
+        return html(renderPrivacyPage(), 200, 'public, max-age=3600');
       }
 
       if (request.method === 'GET' && pathname === '/health') {

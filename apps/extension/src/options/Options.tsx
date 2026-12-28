@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import type { ExtensionSettings, S3StorageConfig, StorageProvider, VideoMeta } from '@youcap/shared';
 import {
   DEFAULT_SETTINGS,
+  DEFAULT_WATCH_BASE_URL,
   deleteVideo,
   getCachedLibrary,
   listBucketVideos,
@@ -64,7 +65,7 @@ export function Options() {
   const [smartPasteHint, setSmartPasteHint] = useState<string | null>(null);
   const [showR2Guide, setShowR2Guide] = useState(false);
 
-  const [watchUrl, setWatchUrl] = useState('http://localhost:8787');
+  const [watchUrl, setWatchUrl] = useState(DEFAULT_WATCH_BASE_URL);
   const [watchEnabled, setWatchEnabled] = useState(true);
 
   const [defaultQuality, setDefaultQuality] = useState<'1080p' | '720p'>('1080p');

@@ -301,6 +301,7 @@ export function renderWatchPage(data: WatchPageData): string {
             <button class="speed-btn" data-rate="2">2x</button>
           </div>
           <button class="btn btn-primary" id="copyBtn">Copy Link</button>
+          <button class="btn" id="copyTsBtn" title="Copy link starting at current timestamp">Copy @ time</button>
           <a class="btn" href="${safeManifest}" target="_blank" rel="noopener">HLS ↗</a>
         </div>
       </div>
@@ -309,7 +310,9 @@ export function renderWatchPage(data: WatchPageData): string {
         <div id="playerStatus">
           <kbd>Space</kbd> Play &nbsp; <kbd>J</kbd>/<kbd>L</kbd> ±5s &nbsp; <kbd>F</kbd> Fullscreen &nbsp; <kbd>1</kbd>–<kbd>4</kbd> Speed
         </div>
-        <div>YouCap · Zero video bytes stored on watch server</div>
+        <div>
+          YouCap · Zero video bytes stored · <a href="/privacy" style="color:var(--secondary);text-decoration:none;">Privacy</a>
+        </div>
       </div>
     </div>
   </main>
@@ -321,12 +324,15 @@ export function renderWatchPage(data: WatchPageData): string {
       const video = document.getElementById('video');
       const statusEl = document.getElementById('playerStatus');
       const speedButtons = Array.from(document.querySelectorAll('.speed-btn'));
+      const params = new URLSearchParams(window.location.search);
+      const rawStart = Number(params.get('t') || '0');
+      const startSec = Number.isFinite(rawStart) && rawStart > 0 ? rawStart : 0;
 
       if (window.Hls && window.Hls.isSupported()) {
         const hls = new window.Hls({
           lowLatencyMode: false,
           backBufferLength: 90,
-          startPosition: 0,
+          startPosition: startSec,
         });
         hls.on(window.Hls.Events.MEDIA_ATTACHED, () => {
           hls.loadSource(manifestUrl);
@@ -347,6 +353,9 @@ export function renderWatchPage(data: WatchPageData): string {
         hls.attachMedia(video);
       } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
         video.src = manifestUrl;
+        if (startSec > 0) {
+          video.addEventListener('loadedmetadata', () => { video.currentTime = startSec; }, { once: true });
+        }
       } else {
         video.src = manifestUrl;
       }
@@ -364,9 +373,20 @@ export function renderWatchPage(data: WatchPageData): string {
 
       const copyBtn = document.getElementById('copyBtn');
       copyBtn.addEventListener('click', () => {
-        navigator.clipboard.writeText(window.location.href).then(() => {
+        const cleanUrl = window.location.origin + window.location.pathname;
+        navigator.clipboard.writeText(cleanUrl).then(() => {
           copyBtn.textContent = 'Copied ✓';
           setTimeout(() => (copyBtn.textContent = 'Copy Link'), 1500);
+        });
+      });
+
+      const copyTsBtn = document.getElementById('copyTsBtn');
+      copyTsBtn.addEventListener('click', () => {
+        const sec = Math.floor(video.currentTime || 0);
+        const tsUrl = window.location.origin + window.location.pathname + (sec > 0 ? '?t=' + sec : '');
+        navigator.clipboard.writeText(tsUrl).then(() => {
+          copyTsBtn.textContent = 'Copied @ ' + sec + 's ✓';
+          setTimeout(() => (copyTsBtn.textContent = 'Copy @ time'), 1500);
         });
       });
 
@@ -548,7 +568,10 @@ export function renderLandingPage(): string {
 <body>
   <header class="topbar">
     <a class="brand" href="/">${LOGO_SVG}<span>YouCap</span></a>
-    <a class="btn" style="height:30px;padding:0 12px;font-size:12.5px;" href="https://github.com/AcumoAI/YouCap" target="_blank" rel="noopener">GitHub ↗</a>
+    <div style="display:flex;align-items:center;gap:8px;">
+      <a class="btn" style="height:30px;padding:0 12px;font-size:12.5px;" href="/privacy">Privacy</a>
+      <a class="btn" style="height:30px;padding:0 12px;font-size:12.5px;" href="https://github.com/AcumoAI/YouCap" target="_blank" rel="noopener">GitHub ↗</a>
+    </div>
   </header>
 
   <main class="wrap">
@@ -581,6 +604,111 @@ export function renderLandingPage(): string {
           <p>Segments buffer locally in OPFS with automatic retries, so Wi-Fi drops or closed tabs never lose a take.</p>
         </div>
       </div>
+    </div>
+  </main>
+</body>
+</html>`;
+}
+
+export function renderPrivacyPage(): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Privacy Policy — YouCap</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #121212;
+      --bg-bar: #161616;
+      --surface: #1c1c1c;
+      --border: #2a2a2a;
+      --text: #ededed;
+      --secondary: #a0a0a0;
+      --accent: #3ecf8e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      font-size: 14px;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    .topbar {
+      height: 52px;
+      padding: 0 24px;
+      background: var(--bg-bar);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 600;
+      color: var(--text);
+      text-decoration: none;
+    }
+    .wrap {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 40px 24px 72px;
+    }
+    h1 { margin: 0 0 6px; font-size: 26px; letter-spacing: -0.02em; }
+    .updated { color: var(--secondary); font-size: 12.5px; margin-bottom: 24px; }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 24px 28px;
+    }
+    h2 { margin: 22px 0 8px; font-size: 16px; }
+    h2:first-child { margin-top: 0; }
+    p, li { color: var(--secondary); }
+    strong { color: var(--text); }
+    code {
+      background: #141414;
+      border: 1px solid var(--border);
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 12.5px;
+      color: var(--text);
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">${LOGO_SVG}<span>YouCap</span></a>
+    <a href="/" style="color:var(--secondary);text-decoration:none;font-size:13px;">← Back</a>
+  </header>
+  <main class="wrap">
+    <h1>Privacy Policy</h1>
+    <div class="updated">Effective December 2026 · YouCap Chrome Extension &amp; Watch Service</div>
+    <div class="panel">
+      <h2>1. Bring Your Own Storage (Zero Video Hosting)</h2>
+      <p>YouCap records screen, camera, and audio locally inside your browser using WebCodecs and uploads video segments <strong>directly to your own S3-compatible bucket</strong> (such as Cloudflare R2, AWS S3, or Backblaze B2). Video bytes are never transmitted to or stored on YouCap servers.</p>
+
+      <h2>2. Local Credential Storage</h2>
+      <p>Your storage endpoint, bucket name, Access Key ID, and Secret Access Key are stored exclusively in <code>chrome.storage.local</code> on your device. YouCap never transmits your storage credentials to any YouCap server or third party.</p>
+
+      <h2>3. Optional Watch Service Metadata</h2>
+      <p>If you enable the optional hosted Watch Service for short shareable links (<code>/v/&lt;id&gt;</code>), YouCap sends only the public HLS manifest URL, optional public thumbnail URL, video title, duration, and resolution. A per-video management secret is hashed (SHA-256) so only the creator can rename or delete the short link. You can disable the Watch Service at any time in <strong>Settings → Watch Service</strong>.</p>
+
+      <h2>4. Camera, Microphone &amp; Screen Permissions</h2>
+      <p>Camera, microphone, and screen capture are accessed strictly when you open YouCap Studio and explicitly grant browser permission. Temporary crash-recovery chunks are buffered in your browser's Origin Private File System (OPFS) and deleted automatically once uploaded or discarded.</p>
+
+      <h2>5. Deletion &amp; Data Control</h2>
+      <p>You can permanently delete any clip from <strong>Settings → Video Library</strong>, which removes all video files from your bucket and deletes the associated short link from the Watch Service database.</p>
+
+      <h2>6. Open Source &amp; Contact</h2>
+      <p>YouCap is open source at <a href="https://github.com/AcumoAI/YouCap" style="color:var(--accent);">github.com/AcumoAI/YouCap</a>. For privacy questions or takedown inquiries, open an issue in the repository.</p>
     </div>
   </main>
 </body>

@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    name: Test, Typecheck, Build & Package
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build shared package & run unit tests
+        run: |
+          npm run build -w packages/shared
+          npm run test -w packages/shared
+
+      - name: Typecheck all workspaces
+        run: npm run typecheck
+
+      - name: Build & package Chrome extension zip
+        env:
+          VITE_WATCH_BASE_URL: ${{ vars.WATCH_BASE_URL }}
+        run: npm run package:ext
+
+      - name: Verify Cloudflare Watch Worker bundle (dry-run)
+        working-directory: apps/watch-worker
+        run: npx wrangler deploy --dry-run
+
+      - name: Upload Chrome extension artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: youcap-extension-zip
+          path: release/youcap-extension-*.zip
+          retention-days: 14
