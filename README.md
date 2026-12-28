@@ -1,6 +1,6 @@
-# YouCap — BYOS Live HLS Screen Recorder
+# YouCap by Acumo AI — BYOS Live HLS Screen Recorder
 
-A fast, zero-bloat Loom alternative built as a Chrome MV3 Extension + lightweight Cloudflare Worker watch page.
+A fast, zero-bloat Loom alternative built by **[Acumo AI](https://acumoai.com)** (*"Engineering infrastructure for the ambitious"*) as a Chrome MV3 Extension + lightweight Cloudflare Worker watch page.
 
 - **Bring Your Own Storage (BYOS)**: Streams directly to your own **Cloudflare R2** (10 GB free, zero egress) or any S3-compatible bucket (AWS S3, Backblaze B2, MinIO) using Web Crypto AWS SigV4.
 - **Instant Share Links (`< 1s` on Stop)**: Encodes H.264/AAC via WebCodecs into 4-second CMAF/fMP4 HLS segments, buffers to local OPFS for offline/crash recovery, and uploads live while you record.

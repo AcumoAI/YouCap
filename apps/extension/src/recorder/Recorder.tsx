@@ -421,7 +421,12 @@ export function Recorder() {
               <circle cx="12" cy="12" r="5" fill="currentColor" />
               <circle cx="12" cy="12" r="9.5" stroke="currentColor" strokeWidth="2" strokeOpacity="0.6" />
             </svg>
-            <span>Studio</span>
+            <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.15 }}>
+              <span style={{ fontWeight: 600, fontSize: 13.5 }}>YouCap Studio</span>
+              <span style={{ fontSize: 10.5, color: 'var(--text-muted)', fontWeight: 500 }}>
+                by Acumo AI
+              </span>
+            </div>
           </div>
           {status === 'recording' ? (
             <span className={`tag ${isPaused ? 'tag-warn' : 'tag-rec'} mono`}>
@@ -625,6 +630,16 @@ export function Recorder() {
             <span>Storage Settings</span>
             <span style={{ color: 'var(--text-muted)' }}>↗</span>
           </button>
+          <a
+            className="nav-item"
+            href="https://acumoai.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ textDecoration: 'none', color: 'var(--text-muted)', fontSize: 12 }}
+          >
+            <span>Built by Acumo AI</span>
+            <span>↗</span>
+          </a>
         </div>
       </aside>
 

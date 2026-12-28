@@ -296,7 +296,12 @@ export function Options() {
               <circle cx="12" cy="12" r="5" fill="currentColor" />
               <circle cx="12" cy="12" r="9.5" stroke="currentColor" strokeWidth="2" strokeOpacity="0.6" />
             </svg>
-            <span>YouCap</span>
+            <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.15 }}>
+              <span style={{ fontWeight: 600, fontSize: 13.5 }}>YouCap</span>
+              <span style={{ fontSize: 10.5, color: 'var(--text-muted)', fontWeight: 500 }}>
+                by Acumo AI
+              </span>
+            </div>
           </div>
         </div>
         <div className="sidebar-scroll">
@@ -348,6 +353,18 @@ export function Options() {
               <span>Watch Service</span>
             </button>
           </div>
+        </div>
+
+        <div style={{ padding: '10px 14px', borderTop: '1px solid var(--border)', fontSize: 11.5, color: 'var(--text-muted)' }}>
+          <a
+            href="https://acumoai.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ color: 'var(--text-secondary)', textDecoration: 'none', display: 'flex', justifyContent: 'space-between' }}
+          >
+            <span>Acumo AI</span>
+            <span>↗</span>
+          </a>
         </div>
       </nav>
 

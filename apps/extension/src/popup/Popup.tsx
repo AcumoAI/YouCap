@@ -196,6 +196,38 @@ export function Popup() {
           </>
         )}
       </div>
+
+      <div
+        style={{
+          padding: '8px 14px',
+          borderTop: '1px solid var(--border)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          fontSize: 11,
+          color: 'var(--text-muted)',
+        }}
+      >
+        <span>
+          Built by{' '}
+          <a
+            href="https://acumoai.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ color: 'var(--text-secondary)', textDecoration: 'none', fontWeight: 500 }}
+          >
+            Acumo AI
+          </a>
+        </span>
+        <a
+          href="https://github.com/AcumoAI/YouCap"
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{ color: 'var(--text-muted)', textDecoration: 'none' }}
+        >
+          Open Source ↗
+        </a>
+      </div>
     </div>
   );
 }

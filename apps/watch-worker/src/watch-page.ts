@@ -311,7 +311,7 @@ export function renderWatchPage(data: WatchPageData): string {
           <kbd>Space</kbd> Play &nbsp; <kbd>J</kbd>/<kbd>L</kbd> ±5s &nbsp; <kbd>F</kbd> Fullscreen &nbsp; <kbd>1</kbd>–<kbd>4</kbd> Speed
         </div>
         <div>
-          YouCap · Zero video bytes stored · <a href="/privacy" style="color:var(--secondary);text-decoration:none;">Privacy</a>
+          YouCap by <a href="https://acumoai.com" target="_blank" rel="noopener" style="color:var(--secondary);text-decoration:none;">Acumo AI</a> · Zero video bytes stored · <a href="/privacy" style="color:var(--secondary);text-decoration:none;">Privacy</a>
         </div>
       </div>
     </div>
@@ -567,15 +567,16 @@ export function renderLandingPage(): string {
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="/">${LOGO_SVG}<span>YouCap</span></a>
+    <a class="brand" href="/">${LOGO_SVG}<span>YouCap</span><span style="font-size:11.5px;font-weight:400;color:var(--muted);margin-left:2px;">by Acumo AI</span></a>
     <div style="display:flex;align-items:center;gap:8px;">
+      <a class="btn" style="height:30px;padding:0 12px;font-size:12.5px;" href="https://acumoai.com" target="_blank" rel="noopener">Acumo AI</a>
       <a class="btn" style="height:30px;padding:0 12px;font-size:12.5px;" href="/privacy">Privacy</a>
       <a class="btn" style="height:30px;padding:0 12px;font-size:12.5px;" href="https://github.com/AcumoAI/YouCap" target="_blank" rel="noopener">GitHub ↗</a>
     </div>
   </header>
 
   <main class="wrap">
-    <div class="tag">Open Source · Bring Your Own Storage</div>
+    <div class="tag">Open Source by Acumo AI · Bring Your Own Storage</div>
     <h1>Screen recording without the Loom tax.</h1>
     <p class="lead">
       Stream live 4-second HLS segments directly from Chrome to your own Cloudflare R2 or S3 bucket.
@@ -605,6 +606,17 @@ export function renderLandingPage(): string {
         </div>
       </div>
     </div>
+
+    <footer style="margin-top:36px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;font-size:12.5px;color:var(--muted);">
+      <div>
+        Built by <a href="https://acumoai.com" target="_blank" rel="noopener" style="color:var(--secondary);text-decoration:none;font-weight:500;">Acumo AI</a> — Engineering infrastructure for the ambitious.
+      </div>
+      <div style="display:flex;gap:14px;">
+        <a href="https://acumoai.com" target="_blank" rel="noopener" style="color:var(--muted);text-decoration:none;">acumoai.com</a>
+        <a href="/privacy" style="color:var(--muted);text-decoration:none;">Privacy</a>
+        <a href="mailto:hello@acumoai.com" style="color:var(--muted);text-decoration:none;">hello@acumoai.com</a>
+      </div>
+    </footer>
   </main>
 </body>
 </html>`;
@@ -690,7 +702,7 @@ export function renderPrivacyPage(): string {
   </header>
   <main class="wrap">
     <h1>Privacy Policy</h1>
-    <div class="updated">Effective December 2026 · YouCap Chrome Extension &amp; Watch Service</div>
+    <div class="updated">Effective December 2026 · Published by Acumo AI (acumoai.com) · YouCap Chrome Extension &amp; Watch Service</div>
     <div class="panel">
       <h2>1. Bring Your Own Storage (Zero Video Hosting)</h2>
       <p>YouCap records screen, camera, and audio locally inside your browser using WebCodecs and uploads video segments <strong>directly to your own S3-compatible bucket</strong> (such as Cloudflare R2, AWS S3, or Backblaze B2). Video bytes are never transmitted to or stored on YouCap servers.</p>
@@ -707,8 +719,8 @@ export function renderPrivacyPage(): string {
       <h2>5. Deletion &amp; Data Control</h2>
       <p>You can permanently delete any clip from <strong>Settings → Video Library</strong>, which removes all video files from your bucket and deletes the associated short link from the Watch Service database.</p>
 
-      <h2>6. Open Source &amp; Contact</h2>
-      <p>YouCap is open source at <a href="https://github.com/AcumoAI/YouCap" style="color:var(--accent);">github.com/AcumoAI/YouCap</a>. For privacy questions or takedown inquiries, open an issue in the repository.</p>
+      <h2>6. Publisher, Open Source &amp; Contact</h2>
+      <p>YouCap is published and maintained by <strong>Acumo AI</strong> (<a href="https://acumoai.com" target="_blank" rel="noopener" style="color:var(--accent);">acumoai.com</a>) and is open source at <a href="https://github.com/AcumoAI/YouCap" target="_blank" rel="noopener" style="color:var(--accent);">github.com/AcumoAI/YouCap</a>. For privacy questions, security reports, or takedown requests, email <a href="mailto:hello@acumoai.com" style="color:var(--accent);">hello@acumoai.com</a> or open an issue in the repository.</p>
     </div>
   </main>
 </body>
