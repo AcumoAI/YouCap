@@ -1,14 +1,18 @@
-import React, { useEffect, useState } from 'react';
-import type { ExtensionSettings, S3StorageConfig, StorageProvider } from '@youcap/shared';
+import React, { useEffect, useMemo, useState } from 'react';
+import type { ExtensionSettings, S3StorageConfig, StorageProvider, VideoMeta } from '@youcap/shared';
 import {
   DEFAULT_SETTINGS,
+  deleteVideo,
+  getCachedLibrary,
+  listBucketVideos,
   loadSettings,
+  renameVideo,
   saveSettings,
   testStorageConnection,
   type ConnectionCheckStep,
 } from '../lib/storage';
 
-type SettingsSection = 'storage' | 'cors' | 'watch' | 'defaults';
+type SettingsSection = 'library' | 'storage' | 'cors' | 'watch' | 'defaults';
 
 const RECOMMENDED_CORS_JSON = JSON.stringify(
   [
@@ -36,8 +40,16 @@ const PROVIDERS: Array<{
   { id: 'custom', label: 'Custom S3', endpointHint: 'https://s3.yourdomain.com', region: 'us-east-1' },
 ];
 
+function getInitialSection(): SettingsSection {
+  const hash = window.location.hash.replace('#', '');
+  if (hash === 'library' || hash === 'storage' || hash === 'cors' || hash === 'watch' || hash === 'defaults') {
+    return hash;
+  }
+  return 'storage';
+}
+
 export function Options() {
-  const [section, setSection] = useState<SettingsSection>('storage');
+  const [section, setSection] = useState<SettingsSection>(getInitialSection);
   const [settings, setSettings] = useState<ExtensionSettings>(DEFAULT_SETTINGS);
 
   const [provider, setProvider] = useState<StorageProvider>('r2');
@@ -49,6 +61,8 @@ export function Options() {
   const [showSecret, setShowSecret] = useState(false);
   const [publicBaseUrl, setPublicBaseUrl] = useState('');
   const [keyPrefix, setKeyPrefix] = useState('youcap');
+  const [smartPasteHint, setSmartPasteHint] = useState<string | null>(null);
+  const [showR2Guide, setShowR2Guide] = useState(false);
 
   const [watchUrl, setWatchUrl] = useState('http://localhost:8787');
   const [watchEnabled, setWatchEnabled] = useState(true);
@@ -61,6 +75,15 @@ export function Options() {
   const [testing, setTesting] = useState(false);
   const [checkSteps, setCheckSteps] = useState<ConnectionCheckStep[]>([]);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  // Full Library State
+  const [videos, setVideos] = useState<VideoMeta[]>([]);
+  const [libLoading, setLibLoading] = useState(false);
+  const [libError, setLibError] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingTitle, setEditingTitle] = useState('');
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const activeProvider = PROVIDERS.find((p) => p.id === provider) ?? PROVIDERS[0]!;
 
@@ -76,13 +99,50 @@ export function Options() {
         setSecretAccessKey(s.storage.secretAccessKey);
         setPublicBaseUrl(s.storage.publicBaseUrl);
         setKeyPrefix(s.storage.keyPrefix ?? 'youcap');
+      } else {
+        setShowR2Guide(true);
       }
       setWatchUrl(s.watchService.baseUrl);
       setWatchEnabled(s.watchService.enabled);
       setDefaultQuality(s.defaultQuality);
       setDefaultFps(s.defaultFps);
     });
+
+    void getCachedLibrary().then((cached) => {
+      if (cached.length > 0) setVideos(cached);
+    });
   }, []);
+
+  // Load fresh bucket library when entering the Library section
+  useEffect(() => {
+    if (section !== 'library' || !settings.storage) return;
+    void refreshLibrary(false);
+  }, [section, settings.storage]);
+
+  const refreshLibrary = async (forceRebuild: boolean) => {
+    if (!settings.storage) return;
+    setLibLoading(true);
+    setLibError(null);
+    try {
+      const list = await listBucketVideos(settings.storage, { forceRebuild });
+      setVideos(list);
+    } catch (err) {
+      setLibError(err instanceof Error ? err.message : 'Failed to sync bucket library');
+    } finally {
+      setLibLoading(false);
+    }
+  };
+
+  const filteredVideos = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return videos;
+    return videos.filter(
+      (v) =>
+        v.title.toLowerCase().includes(q) ||
+        v.videoId.toLowerCase().includes(q) ||
+        (v.shortId?.toLowerCase().includes(q) ?? false)
+    );
+  }, [videos, searchQuery]);
 
   const buildStorageConfig = (): S3StorageConfig => ({
     provider,
@@ -94,6 +154,31 @@ export function Options() {
     publicBaseUrl: publicBaseUrl.trim(),
     keyPrefix: keyPrefix.trim() || 'youcap',
   });
+
+  /**
+   * Smart Paste: If the user pastes Cloudflare's full S3 API URL including "/<bucket-name>",
+   * automatically split out the base endpoint and pre-fill Bucket Name.
+   */
+  const handleEndpointChange = (raw: string) => {
+    const trimmed = raw.trim();
+    try {
+      const parsed = new URL(trimmed);
+      const pathParts = parsed.pathname.split('/').filter(Boolean);
+      if (pathParts.length === 1 && /r2\.cloudflarestorage\.com$/i.test(parsed.hostname)) {
+        const extractedBucket = decodeURIComponent(pathParts[0]!);
+        setEndpoint(parsed.origin);
+        if (!bucket.trim()) {
+          setBucket(extractedBucket);
+        }
+        setSmartPasteHint(`Auto-split bucket "${extractedBucket}" from Cloudflare S3 API URL`);
+        return;
+      }
+    } catch {
+      // Partial input while typing
+    }
+    setSmartPasteHint(null);
+    setEndpoint(raw);
+  };
 
   const ensureOriginPermissions = async (cfg: S3StorageConfig) => {
     const origins: string[] = [];
@@ -145,6 +230,34 @@ export function Options() {
     setTesting(false);
   };
 
+  const handleRenameSubmit = async (video: VideoMeta) => {
+    if (!settings.storage || !editingTitle.trim()) return;
+    try {
+      const updated = await renameVideo(settings.storage, settings.watchService, video, editingTitle);
+      setVideos((prev) => prev.map((v) => (v.videoId === video.videoId ? updated : v)));
+      setEditingId(null);
+    } catch (err) {
+      setLibError(err instanceof Error ? err.message : 'Rename failed');
+    }
+  };
+
+  const handleDeleteVideo = async (video: VideoMeta) => {
+    if (!settings.storage) return;
+    const confirmed = window.confirm(
+      `Permanently delete "${video.title}" from your R2 bucket and remove its short link?`
+    );
+    if (!confirmed) return;
+    setDeletingId(video.videoId);
+    try {
+      const next = await deleteVideo(settings.storage, settings.watchService, video);
+      setVideos(next);
+    } catch (err) {
+      setLibError(err instanceof Error ? err.message : 'Delete failed');
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   const copyText = (id: string, value: string) => {
     if (!value) return;
     void navigator.clipboard.writeText(value);
@@ -158,7 +271,14 @@ export function Options() {
     if (meta) setRegion(meta.region);
   };
 
+  const formatDuration = (sec: number) => {
+    const m = Math.floor(sec / 60);
+    const s = Math.round(sec % 60);
+    return `${m}:${String(s).padStart(2, '0')}`;
+  };
+
   const sectionLabel: Record<SettingsSection, string> = {
+    library: 'Video Library',
     storage: 'Storage',
     cors: 'CORS & Diagnostics',
     watch: 'Watch Service',
@@ -167,61 +287,17 @@ export function Options() {
 
   return (
     <div className="app-shell">
-      {/* Left Icon Rail */}
-      <aside className="icon-rail">
-        <div className="rail-logo" title="YouCap">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-            <circle cx="12" cy="12" r="5" fill="currentColor" />
-            <circle cx="12" cy="12" r="9.5" stroke="currentColor" strokeWidth="2" strokeOpacity="0.6" />
-          </svg>
-        </div>
-        <button
-          className="rail-btn"
-          title="Open Recording Studio"
-          onClick={() => void chrome.runtime.sendMessage({ type: 'OPEN_RECORDER' })}
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-            <rect x="2" y="4" width="15" height="16" rx="2" />
-            <path d="M17 9l5-3v12l-5-3z" />
-          </svg>
-        </button>
-        <button
-          className={`rail-btn ${section === 'storage' || section === 'cors' ? 'active' : ''}`}
-          title="Storage Configuration"
-          onClick={() => setSection('storage')}
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-            <ellipse cx="12" cy="5" rx="9" ry="3" />
-            <path d="M3 5v14c0 1.66 4.03 3 9 3s9-1.34 9-3V5" />
-            <path d="M3 12c0 1.66 4.03 3 9 3s9-1.34 9-3" />
-          </svg>
-        </button>
-        <button
-          className={`rail-btn ${section === 'watch' ? 'active' : ''}`}
-          title="Watch Service"
-          onClick={() => setSection('watch')}
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-            <circle cx="12" cy="12" r="10" />
-            <polygon points="10 8 16 12 10 16 10 8" />
-          </svg>
-        </button>
-        <div className="rail-spacer" />
-        <button
-          className={`rail-btn ${section === 'defaults' ? 'active' : ''}`}
-          title="Capture Defaults"
-          onClick={() => setSection('defaults')}
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-            <circle cx="12" cy="12" r="3" />
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-          </svg>
-        </button>
-      </aside>
-
-      {/* Secondary Navigation Sidebar */}
+      {/* Navigation Sidebar */}
       <nav className="nav-sidebar">
-        <div className="sidebar-header">Settings</div>
+        <div className="sidebar-header">
+          <div className="row" style={{ gap: 8 }}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" style={{ color: 'var(--accent)' }}>
+              <circle cx="12" cy="12" r="5" fill="currentColor" />
+              <circle cx="12" cy="12" r="9.5" stroke="currentColor" strokeWidth="2" strokeOpacity="0.6" />
+            </svg>
+            <span>YouCap</span>
+          </div>
+        </div>
         <div className="sidebar-scroll">
           <div className="nav-group">
             <div className="nav-group-label">Workspace</div>
@@ -231,6 +307,13 @@ export function Options() {
             >
               <span>Recording Studio</span>
               <span style={{ color: 'var(--text-muted)' }}>↗</span>
+            </button>
+            <button
+              className={`nav-item ${section === 'library' ? 'active' : ''}`}
+              onClick={() => setSection('library')}
+            >
+              <span>Video Library</span>
+              {videos.length > 0 && <span className="tag mono">{videos.length}</span>}
             </button>
             <button
               className={`nav-item ${section === 'defaults' ? 'active' : ''}`}
@@ -249,7 +332,7 @@ export function Options() {
               onClick={() => setSection('storage')}
             >
               <span>Storage</span>
-              {settings.storage && <span className="tag tag-accent">R2</span>}
+              {settings.storage && <span className="tag tag-accent">{settings.storage.provider.toUpperCase()}</span>}
             </button>
             <button
               className={`nav-item ${section === 'cors' ? 'active' : ''}`}
@@ -299,8 +382,226 @@ export function Options() {
 
         <main className="content-scroll">
           <div className="content-inner">
+            {/* ==================== VIDEO LIBRARY ==================== */}
+            {section === 'library' && (
+              <div className="section-block">
+                <div className="section-header-row">
+                  <div>
+                    <h1 className="section-heading">Video Library</h1>
+                    <p className="section-desc">
+                      Synced directly from <span className="mono">_index.json</span> inside your bucket. Rename or delete syncs both R2 and short links.
+                    </p>
+                  </div>
+                  <div className="row">
+                    <button
+                      className="btn btn-sm"
+                      disabled={libLoading || !settings.storage}
+                      onClick={() => void refreshLibrary(false)}
+                    >
+                      {libLoading ? 'Syncing…' : 'Sync'}
+                    </button>
+                    <button
+                      className="btn btn-sm"
+                      title="Rescan all meta.json files in bucket and rebuild _index.json"
+                      disabled={libLoading || !settings.storage}
+                      onClick={() => void refreshLibrary(true)}
+                    >
+                      Rebuild Index
+                    </button>
+                  </div>
+                </div>
+
+                {!settings.storage ? (
+                  <div className="panel">
+                    <div className="panel-body">
+                      <div className="callout">
+                        <div>
+                          <div className="callout-title">Connect a bucket to view your library</div>
+                          <div className="callout-sub">Set up Cloudflare R2 or S3 under Configuration → Storage.</div>
+                        </div>
+                        <button className="btn btn-primary" onClick={() => setSection('storage')}>
+                          Go to Storage
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div style={{ marginBottom: 14 }}>
+                      <input
+                        className="input"
+                        placeholder="Search clips by title or ID…"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                      />
+                    </div>
+
+                    {libError && (
+                      <div className="callout callout-danger" style={{ marginBottom: 14 }}>
+                        <div className="callout-sub" style={{ color: '#fca5a5' }}>{libError}</div>
+                      </div>
+                    )}
+
+                    <div className="panel">
+                      {filteredVideos.length === 0 ? (
+                        <div className="panel-body" style={{ textAlign: 'center', padding: 36 }}>
+                          <div style={{ fontWeight: 500, marginBottom: 4 }}>
+                            {libLoading ? 'Loading clips from bucket…' : 'No recordings found'}
+                          </div>
+                          <div className="muted">
+                            {searchQuery
+                              ? 'Try a different search query.'
+                              : 'Record a clip in Studio and it will appear here immediately.'}
+                          </div>
+                        </div>
+                      ) : (
+                        <table className="data-table">
+                          <thead>
+                            <tr>
+                              <th style={{ width: 84 }}>Preview</th>
+                              <th>Title</th>
+                              <th style={{ width: 78 }}>Length</th>
+                              <th style={{ width: 110 }}>Created</th>
+                              <th style={{ width: 220, textAlign: 'right' }}>Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {filteredVideos.map((v) => {
+                              const isEditing = editingId === v.videoId;
+                              return (
+                                <tr key={v.videoId}>
+                                  <td>
+                                    <div className="clip-thumb">
+                                      {v.thumbnailUrl && <img src={v.thumbnailUrl} alt="" loading="lazy" />}
+                                    </div>
+                                  </td>
+                                  <td className="primary">
+                                    {isEditing ? (
+                                      <div className="input-group">
+                                        <input
+                                          className="input"
+                                          style={{ height: 28 }}
+                                          autoFocus
+                                          value={editingTitle}
+                                          onChange={(e) => setEditingTitle(e.target.value)}
+                                          onKeyDown={(e) => {
+                                            if (e.key === 'Enter') void handleRenameSubmit(v);
+                                            if (e.key === 'Escape') setEditingId(null);
+                                          }}
+                                        />
+                                        <button
+                                          className="btn btn-primary btn-sm"
+                                          onClick={() => void handleRenameSubmit(v)}
+                                        >
+                                          Save
+                                        </button>
+                                        <button
+                                          className="btn btn-sm"
+                                          onClick={() => setEditingId(null)}
+                                        >
+                                          Cancel
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <div>
+                                        <div>{v.title}</div>
+                                        <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                                          {v.shortId ? `/v/${v.shortId}` : v.videoId}
+                                        </div>
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td className="mono">{formatDuration(v.durationSec)}</td>
+                                  <td>{new Date(v.createdAt).toLocaleDateString()}</td>
+                                  <td>
+                                    <div className="row" style={{ justifyContent: 'flex-end', gap: 6 }}>
+                                      <button
+                                        className={`btn btn-sm ${copiedKey === v.videoId ? 'btn-primary' : ''}`}
+                                        onClick={() => copyText(v.videoId, v.shareUrl ?? v.manifestUrl)}
+                                      >
+                                        {copiedKey === v.videoId ? 'Copied' : 'Copy'}
+                                      </button>
+                                      <button
+                                        className="btn btn-sm"
+                                        onClick={() =>
+                                          void chrome.tabs.create({ url: v.shareUrl ?? v.manifestUrl })
+                                        }
+                                      >
+                                        Open ↗
+                                      </button>
+                                      <button
+                                        className="btn btn-sm"
+                                        onClick={() => {
+                                          setEditingId(v.videoId);
+                                          setEditingTitle(v.title);
+                                        }}
+                                      >
+                                        Rename
+                                      </button>
+                                      <button
+                                        className="btn btn-sm btn-danger"
+                                        disabled={deletingId === v.videoId}
+                                        onClick={() => void handleDeleteVideo(v)}
+                                      >
+                                        {deletingId === v.videoId ? '…' : 'Delete'}
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            {/* ==================== STORAGE SETUP ==================== */}
             {section === 'storage' && (
               <form onSubmit={(e) => void handleSave(e)}>
+                {/* Collapsible 60-Second R2 Quick Guide */}
+                <div className="panel" style={{ marginBottom: 24 }}>
+                  <div className="panel-body" style={{ padding: '14px 20px' }}>
+                    <div className="row" style={{ justifyContent: 'space-between' }}>
+                      <div>
+                        <div className="callout-title">60-Second Cloudflare R2 Setup Checklist</div>
+                        <div className="callout-sub">
+                          10 GB/month free with zero egress fees — paste your full S3 API URL below to auto-fill Endpoint &amp; Bucket.
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => setShowR2Guide((v) => !v)}
+                      >
+                        {showR2Guide ? 'Hide Guide' : 'Show Guide'}
+                      </button>
+                    </div>
+                    {showR2Guide && (
+                      <ol className="guide-steps">
+                        <li>
+                          In Cloudflare Dashboard → <strong>R2 Object Storage</strong>, create a bucket (e.g. <span className="mono">youcap-videos</span>).
+                        </li>
+                        <li>
+                          Open the bucket → <strong>Settings</strong> → copy <strong>S3 API</strong> into <strong>Endpoint</strong> below (we auto-strip the bucket suffix).
+                        </li>
+                        <li>
+                          In the same Settings tab, enable <strong>Public Development URL</strong> (or attach a Custom Domain) and paste it into <strong>Public Base URL</strong>.
+                        </li>
+                        <li>
+                          Still in Settings → <strong>CORS Policy</strong>, paste the JSON from the CORS callout below and save.
+                        </li>
+                        <li>
+                          Go to <strong>R2 Overview → Manage R2 API Tokens → Create API Token</strong> with <strong>Object Read &amp; Write</strong> scoped to your bucket, then copy the <strong>S3 Access Key ID</strong> &amp; <strong>Secret Access Key</strong>.
+                        </li>
+                      </ol>
+                    )}
+                  </div>
+                </div>
+
                 {/* Section 1: S3 Connection */}
                 <div className="section-block">
                   <div className="section-header-row">
@@ -329,7 +630,7 @@ export function Options() {
                       <div className="form-row">
                         <div className="form-label">
                           Endpoint
-                          <span className="form-label-sub">Base S3 API host without bucket path</span>
+                          <span className="form-label-sub">Paste Cloudflare S3 API URL directly</span>
                         </div>
                         <div className="form-control">
                           <div className="input-group">
@@ -338,7 +639,7 @@ export function Options() {
                               required
                               placeholder={activeProvider.endpointHint}
                               value={endpoint}
-                              onChange={(e) => setEndpoint(e.target.value)}
+                              onChange={(e) => handleEndpointChange(e.target.value)}
                             />
                             <button
                               type="button"
@@ -348,6 +649,11 @@ export function Options() {
                               {copiedKey === 'endpoint' ? 'Copied' : 'Copy'}
                             </button>
                           </div>
+                          {smartPasteHint && (
+                            <div className="field-help" style={{ color: 'var(--accent)' }}>
+                              ✓ {smartPasteHint}
+                            </div>
+                          )}
                         </div>
                       </div>
 
@@ -428,7 +734,7 @@ export function Options() {
                   </div>
                 </div>
 
-                {/* Section 2: S3 Access Keys */}
+                {/* Section 2: S3 Access Keys + Inline CORS Callout */}
                 <div className="section-block">
                   <div className="section-header-row">
                     <div>
@@ -485,6 +791,31 @@ export function Options() {
                         </div>
                       </div>
 
+                      <div className="callout" style={{ marginTop: 18 }}>
+                        <div>
+                          <div className="callout-title">Don&apos;t forget your bucket CORS policy</div>
+                          <div className="callout-sub">
+                            Required so viewers can play HLS streams directly from your R2 bucket.
+                          </div>
+                        </div>
+                        <div className="row">
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => copyText('cors-inline', RECOMMENDED_CORS_JSON)}
+                          >
+                            {copiedKey === 'cors-inline' ? 'Copied JSON ✓' : 'Copy CORS JSON'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-ghost"
+                            onClick={() => setSection('cors')}
+                          >
+                            View Policy
+                          </button>
+                        </div>
+                      </div>
+
                       {checkSteps.length > 0 && (
                         <div style={{ marginTop: 18 }}>
                           <div className="panel">
@@ -505,7 +836,7 @@ export function Options() {
                                         {step.ok ? 'Passed' : 'Failed'}
                                       </span>
                                     </td>
-                                    <td className="mono" style={{ fontSize: 11.5, wordBreak: 'break-word' }}>
+                                    <td style={{ fontSize: 12, wordBreak: 'break-word' }}>
                                       {step.detail}
                                     </td>
                                   </tr>
@@ -532,6 +863,7 @@ export function Options() {
               </form>
             )}
 
+            {/* ==================== CORS & DIAGNOSTICS ==================== */}
             {section === 'cors' && (
               <div className="section-block">
                 <div className="section-header-row">
@@ -589,7 +921,7 @@ export function Options() {
                                 {step.ok ? 'Passed' : 'Failed'}
                               </span>
                             </td>
-                            <td className="mono" style={{ fontSize: 11.5 }}>{step.detail}</td>
+                            <td style={{ fontSize: 12 }}>{step.detail}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -599,6 +931,7 @@ export function Options() {
               </div>
             )}
 
+            {/* ==================== WATCH SERVICE ==================== */}
             {section === 'watch' && (
               <div className="section-block">
                 <div className="section-header-row">
@@ -656,6 +989,7 @@ export function Options() {
               </div>
             )}
 
+            {/* ==================== CAPTURE DEFAULTS ==================== */}
             {section === 'defaults' && (
               <div className="section-block">
                 <div className="section-header-row">

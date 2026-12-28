@@ -7,12 +7,16 @@ import { openFloatingBubble, type FloatingBubbleHandle } from '../lib/pip-bubble
 import { LiveRecorderEngine } from '../lib/recorder-engine';
 import { loadSettings } from '../lib/storage';
 
-type RecorderStatus = 'idle' | 'recording' | 'finalizing' | 'done';
+type RecorderStatus = 'idle' | 'countdown' | 'recording' | 'finalizing' | 'done';
 const CORNERS: WebcamCorner[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
 
 export function Recorder() {
   const [settings, setSettings] = useState<ExtensionSettings | null>(null);
   const [status, setStatus] = useState<RecorderStatus>('idle');
+  const [isPaused, setIsPaused] = useState(false);
+  const [countdownNum, setCountdownNum] = useState(0);
+  const [useCountdown, setUseCountdown] = useState(true);
+
   const [title, setTitle] = useState('');
   const [quality, setQuality] = useState<'1080p' | '720p'>('1080p');
   const [fps, setFps] = useState<30 | 60>(30);
@@ -22,12 +26,15 @@ export function Recorder() {
   const [bakeBubbleInVideo, setBakeBubbleInVideo] = useState(true);
   const [webcamCorner, setWebcamCorner] = useState<WebcamCorner>('bottom-left');
   const [webcamSizePct, setWebcamSizePct] = useState(18);
+  const [capturedSurface, setCapturedSurface] = useState<string | undefined>(undefined);
 
   const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
   const [mics, setMics] = useState<MediaDeviceInfo[]>([]);
   const [selectedCameraId, setSelectedCameraId] = useState('');
   const [selectedMicId, setSelectedMicId] = useState('');
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [micLevel, setMicLevel] = useState(0);
+  const [micError, setMicError] = useState<string | null>(null);
 
   const [elapsedSec, setElapsedSec] = useState(0);
   const [telemetry, setTelemetry] = useState<UploadTelemetry>({
@@ -48,6 +55,7 @@ export function Recorder() {
   const previewCamVideoRef = useRef<HTMLVideoElement | null>(null);
   const previewCamStreamRef = useRef<MediaStream | null>(null);
   const pipHandleRef = useRef<FloatingBubbleHandle | null>(null);
+  const pausedRef = useRef(false);
 
   const refreshDevices = async () => {
     try {
@@ -75,8 +83,20 @@ export function Recorder() {
     void refreshDevices();
   }, []);
 
+  // Accidental tab-close protection while actively recording or finalizing
   useEffect(() => {
-    if (status === 'recording' || status === 'finalizing') return;
+    if (status !== 'recording' && status !== 'countdown' && status !== 'finalizing') return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [status]);
+
+  // Live circular webcam preview while idle
+  useEffect(() => {
+    if (status === 'countdown' || status === 'recording' || status === 'finalizing') return;
 
     let cancelled = false;
     const stopPreview = () => {
@@ -128,6 +148,66 @@ export function Recorder() {
     };
   }, [includeCamera, selectedCameraId, status]);
 
+  // Live microphone audio meter while idle so users never accidentally record muted
+  useEffect(() => {
+    if (!includeMic || status === 'countdown' || status === 'recording' || status === 'finalizing') {
+      setMicLevel(0);
+      return;
+    }
+
+    let cancelled = false;
+    let stream: MediaStream | null = null;
+    let ctx: AudioContext | null = null;
+    let intervalId: number | null = null;
+
+    void (async () => {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            ...(selectedMicId ? { deviceId: { exact: selectedMicId } } : {}),
+            echoCancellation: true,
+            noiseSuppression: true,
+          },
+          video: false,
+        });
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        setMicError(null);
+        ctx = new AudioContext();
+        const source = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        source.connect(analyser);
+        const data = new Uint8Array(analyser.frequencyBinCount);
+
+        intervalId = window.setInterval(() => {
+          analyser.getByteTimeDomainData(data);
+          let sumSq = 0;
+          for (let i = 0; i < data.length; i++) {
+            const norm = (data[i]! - 128) / 128;
+            sumSq += norm * norm;
+          }
+          const rms = Math.sqrt(sumSq / data.length);
+          setMicLevel(Math.min(100, Math.round(rms * 320)));
+        }, 70);
+      } catch (err) {
+        if (!cancelled) {
+          setMicError(err instanceof Error ? err.message : 'Mic unavailable');
+          setMicLevel(0);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (intervalId !== null) clearInterval(intervalId);
+      stream?.getTracks().forEach((t) => t.stop());
+      void ctx?.close().catch(() => {});
+    };
+  }, [includeMic, selectedMicId, status]);
+
   useEffect(() => {
     return () => {
       previewCamStreamRef.current?.getTracks().forEach((t) => t.stop());
@@ -151,6 +231,41 @@ export function Recorder() {
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   };
 
+  const handleTogglePause = () => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    if (pausedRef.current) {
+      engine.resume();
+      pausedRef.current = false;
+      setIsPaused(false);
+      pipHandleRef.current?.setPaused(false);
+    } else {
+      engine.pause();
+      pausedRef.current = true;
+      setIsPaused(true);
+      pipHandleRef.current?.setPaused(true);
+    }
+  };
+
+  const handleDiscard = async () => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engineRef.current = null;
+    pausedRef.current = false;
+    setIsPaused(false);
+    setCountdownNum(0);
+    pipHandleRef.current?.close();
+    pipHandleRef.current = null;
+    canvasHostRef.current?.replaceChildren();
+    setStatus('idle');
+    setCapturedSurface(undefined);
+    try {
+      await engine.discard();
+    } catch {
+      // Ignore cleanup errors
+    }
+  };
+
   const handleStart = async () => {
     if (!settings?.storage) {
       void chrome.runtime.openOptionsPage();
@@ -160,12 +275,17 @@ export function Recorder() {
     setError(null);
     setResult(null);
     setElapsedSec(0);
+    setIsPaused(false);
+    pausedRef.current = false;
+    setCapturedSurface(undefined);
 
     let pipHandle: FloatingBubbleHandle | null = null;
     if (floatingBubble) {
       pipHandle = await openFloatingBubble({
         cameraStream: includeCamera ? previewCamStreamRef.current : null,
         onStop: () => void handleStop(),
+        onTogglePause: () => handleTogglePause(),
+        onDiscard: () => void handleDiscard(),
       });
       pipHandleRef.current = pipHandle;
     }
@@ -191,6 +311,13 @@ export function Recorder() {
         showBakedBubble: bakeBubbleInVideo,
         webcamCorner,
         webcamSizePct,
+        countdownSec: useCountdown ? 3 : 0,
+        onCountdown: (rem) => {
+          setCountdownNum(rem);
+          pipHandleRef.current?.setCountdown(rem);
+          if (rem > 0) setStatus('countdown');
+        },
+        onDisplaySurface: (surface) => setCapturedSurface(surface),
         onCameraStream: (stream) => {
           pipHandleRef.current?.setCameraStream(stream);
         },
@@ -212,6 +339,8 @@ export function Recorder() {
       pipHandle?.close();
       pipHandleRef.current = null;
       handoffCamStream?.getTracks().forEach((t) => t.stop());
+      setCountdownNum(0);
+      setStatus('idle');
       setError(err instanceof Error ? err.message : 'Failed to start recording');
     }
   };
@@ -220,12 +349,15 @@ export function Recorder() {
     const engine = engineRef.current;
     if (!engine) return;
     setStatus('finalizing');
+    pausedRef.current = false;
+    setIsPaused(false);
     try {
       const meta = await engine.stop();
       engineRef.current = null;
       pipHandleRef.current?.close();
       pipHandleRef.current = null;
       canvasHostRef.current?.replaceChildren();
+      setCapturedSurface(undefined);
       setResult(meta);
       setStatus('done');
       const shareUrl = meta.shareUrl ?? meta.manifestUrl;
@@ -271,45 +403,30 @@ export function Recorder() {
   };
 
   const formatMb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-  const isBusy = status === 'recording' || status === 'finalizing';
+  const isBusy = status === 'countdown' || status === 'recording' || status === 'finalizing';
+  const showDoubleBubbleHint =
+    status === 'recording' &&
+    capturedSurface === 'monitor' &&
+    floatingBubble &&
+    includeCamera &&
+    bakeBubbleInVideo;
 
   return (
     <div className="app-shell">
-      {/* Left Icon Rail */}
-      <aside className="icon-rail">
-        <div className="rail-logo" title="YouCap">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-            <circle cx="12" cy="12" r="5" fill="currentColor" />
-            <circle cx="12" cy="12" r="9.5" stroke="currentColor" strokeWidth="2" strokeOpacity="0.6" />
-          </svg>
-        </div>
-        <button className="rail-btn active" title="Recording Studio">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-            <rect x="2" y="4" width="15" height="16" rx="2" />
-            <path d="M17 9l5-3v12l-5-3z" />
-          </svg>
-        </button>
-        <div className="rail-spacer" />
-        <button
-          className="rail-btn"
-          title="Storage & Settings"
-          onClick={() => void chrome.runtime.openOptionsPage()}
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-            <circle cx="12" cy="12" r="3" />
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-          </svg>
-        </button>
-      </aside>
-
       {/* Left Studio Controls Sidebar */}
       <aside className="nav-sidebar nav-sidebar-wide">
         <div className="sidebar-header">
-          <span>Studio</span>
+          <div className="row" style={{ gap: 8 }}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" style={{ color: 'var(--accent)' }}>
+              <circle cx="12" cy="12" r="5" fill="currentColor" />
+              <circle cx="12" cy="12" r="9.5" stroke="currentColor" strokeWidth="2" strokeOpacity="0.6" />
+            </svg>
+            <span>Studio</span>
+          </div>
           {status === 'recording' ? (
-            <span className="tag tag-rec mono">
+            <span className={`tag ${isPaused ? 'tag-warn' : 'tag-rec'} mono`}>
               <span className="dot" />
-              {formatTimer(elapsedSec)}
+              {isPaused ? 'PAUSED' : formatTimer(elapsedSec)}
             </span>
           ) : (
             <span className="tag">HLS</span>
@@ -361,6 +478,14 @@ export function Recorder() {
                 </div>
               </div>
             </div>
+
+            <div
+              className="side-toggle"
+              onClick={() => !isBusy && setUseCountdown((v) => !v)}
+            >
+              <span>3-2-1 Countdown</span>
+              <span className={`switch ${useCountdown ? 'checked' : ''}`} />
+            </div>
           </div>
 
           <div className="nav-divider" />
@@ -399,20 +524,39 @@ export function Recorder() {
               <span>Microphone</span>
               <span className={`switch ${includeMic ? 'checked' : ''}`} />
             </div>
-            {includeMic && mics.length > 0 && (
+            {includeMic && (
               <div className="side-field">
-                <select
-                  className="select"
-                  disabled={isBusy}
-                  value={selectedMicId}
-                  onChange={(e) => setSelectedMicId(e.target.value)}
-                >
-                  {mics.map((m, i) => (
-                    <option key={m.deviceId || i} value={m.deviceId}>
-                      {m.label || `Microphone ${i + 1}`}
-                    </option>
-                  ))}
-                </select>
+                {mics.length > 0 && (
+                  <select
+                    className="select"
+                    disabled={isBusy}
+                    value={selectedMicId}
+                    onChange={(e) => setSelectedMicId(e.target.value)}
+                  >
+                    {mics.map((m, i) => (
+                      <option key={m.deviceId || i} value={m.deviceId}>
+                        {m.label || `Microphone ${i + 1}`}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {!isBusy && (
+                  <>
+                    <div className="mic-meter-track" title="Live mic input level">
+                      <div
+                        className="mic-meter-fill"
+                        style={{ width: `${micLevel}%` }}
+                      />
+                    </div>
+                    <div style={{ fontSize: 11, color: micError ? '#f87171' : 'var(--text-muted)' }}>
+                      {micError
+                        ? `Mic error: ${micError}`
+                        : micLevel > 4
+                          ? 'Mic signal detected'
+                          : 'Speak to check mic level'}
+                    </div>
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -465,6 +609,23 @@ export function Recorder() {
             )}
           </div>
         </div>
+
+        <div style={{ padding: '10px', borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <button
+            className="nav-item"
+            onClick={() => void chrome.tabs.create({ url: chrome.runtime.getURL('options.html#library') })}
+          >
+            <span>Video Library</span>
+            <span style={{ color: 'var(--text-muted)' }}>↗</span>
+          </button>
+          <button
+            className="nav-item"
+            onClick={() => void chrome.runtime.openOptionsPage()}
+          >
+            <span>Storage Settings</span>
+            <span style={{ color: 'var(--text-muted)' }}>↗</span>
+          </button>
+        </div>
       </aside>
 
       {/* Main Studio Workspace */}
@@ -479,29 +640,46 @@ export function Recorder() {
           </div>
 
           <div className="row">
-            {settings?.storage ? (
-              <span className="tag tag-accent">
-                <span className="dot" />
-                {settings.storage.provider.toUpperCase()} Ready
-              </span>
-            ) : (
-              <button className="btn btn-sm" onClick={() => void chrome.runtime.openOptionsPage()}>
-                Connect Bucket
-              </button>
-            )}
-
             {status === 'recording' ? (
-              <button className="btn btn-danger" onClick={() => void handleStop()}>
-                ■ Stop &amp; Copy Link
+              <>
+                <button className="btn" onClick={handleTogglePause}>
+                  {isPaused ? '▶ Resume' : '❚❚ Pause'}
+                </button>
+                <button
+                  className="btn"
+                  title="Discard recording and clean up uploaded chunks"
+                  onClick={() => void handleDiscard()}
+                >
+                  Discard
+                </button>
+                <button className="btn btn-danger" onClick={() => void handleStop()}>
+                  ■ Stop &amp; Copy Link
+                </button>
+              </>
+            ) : status === 'countdown' ? (
+              <button className="btn" disabled>
+                Starting in {countdownNum}…
               </button>
             ) : status === 'finalizing' ? (
               <button className="btn" disabled>
                 Finalizing…
               </button>
             ) : (
-              <button className="btn btn-primary" onClick={() => void handleStart()}>
-                ● Start Recording
-              </button>
+              <>
+                {settings?.storage ? (
+                  <span className="tag tag-accent">
+                    <span className="dot" />
+                    {settings.storage.provider.toUpperCase()} Ready
+                  </span>
+                ) : (
+                  <button className="btn btn-sm" onClick={() => void chrome.runtime.openOptionsPage()}>
+                    Connect Bucket
+                  </button>
+                )}
+                <button className="btn btn-primary" onClick={() => void handleStart()}>
+                  ● Start Recording
+                </button>
+              </>
             )}
           </div>
         </header>
@@ -535,6 +713,26 @@ export function Recorder() {
                     </div>
                   </div>
                 </div>
+              </div>
+            )}
+
+            {showDoubleBubbleHint && (
+              <div className="callout callout-warn" style={{ marginBottom: 14 }}>
+                <div>
+                  <div className="callout-title">Full-screen capture + Floating PiP both active</div>
+                  <div className="callout-sub">
+                    If your Floating PiP window is on this same monitor, disable Bake Circle to avoid two overlapping webcam bubbles.
+                  </div>
+                </div>
+                <button
+                  className="btn btn-sm"
+                  onClick={() => {
+                    setBakeBubbleInVideo(false);
+                    engineRef.current?.updateWebcamLayout(webcamCorner, webcamSizePct, false);
+                  }}
+                >
+                  Hide Baked Circle
+                </button>
               </div>
             )}
 
@@ -598,6 +796,13 @@ export function Recorder() {
 
             {/* 16:9 Stage + Attached Telemetry Bar */}
             <div className={`stage-frame stage-attached ${status === 'recording' ? 'is-recording' : ''}`}>
+              {status === 'countdown' && countdownNum > 0 && (
+                <div className="stage-countdown">
+                  <div className="stage-countdown-num">{countdownNum}</div>
+                  <div className="muted">Switch to your app — recording starts in {countdownNum}s</div>
+                </div>
+              )}
+
               <div
                 ref={canvasHostRef}
                 style={{
@@ -615,8 +820,8 @@ export function Recorder() {
                     {status === 'done' ? 'Ready for another take' : 'Live HLS Capture Ready'}
                   </div>
                   <div className="muted">
-                    Configure inputs in the left sidebar and click <strong>Start Recording</strong>.
-                    4-second fMP4 segments stream directly to your bucket as you record.
+                    Verify your camera preview and mic level on the left, then click{' '}
+                    <strong>Start Recording</strong>. 4-second segments stream directly to R2.
                   </div>
                   {cameraError && includeCamera && (
                     <div style={{ marginTop: 12 }}>
@@ -671,9 +876,9 @@ export function Recorder() {
                 {telemetry.lastError ? (
                   <span className="tag tag-warn">{telemetry.lastError}</span>
                 ) : status === 'recording' ? (
-                  <span className="tag tag-rec mono">
+                  <span className={`tag ${isPaused ? 'tag-warn' : 'tag-rec'} mono`}>
                     <span className="dot" />
-                    REC {formatTimer(elapsedSec)}
+                    {isPaused ? `PAUSED ${formatTimer(elapsedSec)}` : `REC ${formatTimer(elapsedSec)}`}
                   </span>
                 ) : (
                   <span className="muted" style={{ fontSize: 11.5 }}>

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type { ExtensionSettings, VideoMeta } from '@youcap/shared';
-import { listBucketVideos, loadSettings } from '../lib/storage';
+import { getCachedLibrary, listBucketVideos, loadSettings } from '../lib/storage';
 
 export function Popup() {
   const [settings, setSettings] = useState<ExtensionSettings | null>(null);
@@ -11,14 +11,23 @@ export function Popup() {
 
   useEffect(() => {
     void (async () => {
-      const s = await loadSettings();
+      // 1. Hydrate instantly from local browser cache (0ms load)
+      const [s, cached] = await Promise.all([loadSettings(), getCachedLibrary()]);
       setSettings(s);
+      if (cached.length > 0) {
+        setVideos(cached);
+        setLoading(false);
+      }
+
+      // 2. Revalidate from R2 _index.json in background
       if (s.storage) {
         try {
           const list = await listBucketVideos(s.storage);
           setVideos(list);
         } catch (err) {
-          setError(err instanceof Error ? err.message : 'Failed to load bucket library');
+          if (cached.length === 0) {
+            setError(err instanceof Error ? err.message : 'Failed to load bucket library');
+          }
         }
       }
       setLoading(false);
@@ -32,6 +41,11 @@ export function Popup() {
 
   const openOptions = () => {
     void chrome.runtime.openOptionsPage();
+  };
+
+  const openLibrary = () => {
+    void chrome.tabs.create({ url: chrome.runtime.getURL('options.html#library') });
+    window.close();
   };
 
   const copyLink = async (video: VideoMeta) => {
@@ -115,11 +129,15 @@ export function Popup() {
                 style={{ justifyContent: 'space-between', padding: '0 2px 6px' }}
               >
                 <span className="nav-group-label" style={{ padding: 0 }}>
-                  Recent Captures
+                  Recent Captures ({videos.length})
                 </span>
-                <span className="muted mono" style={{ fontSize: 11 }}>
-                  {videos.length}
-                </span>
+                <button
+                  className="btn btn-sm btn-ghost"
+                  style={{ height: 22, padding: '0 6px', fontSize: 11.5 }}
+                  onClick={openLibrary}
+                >
+                  Manage Library →
+                </button>
               </div>
 
               <div className="panel">

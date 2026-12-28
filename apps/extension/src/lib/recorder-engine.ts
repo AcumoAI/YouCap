@@ -33,6 +33,9 @@ export interface StartRecordingParams {
   showBakedBubble?: boolean;
   webcamCorner: WebcamCorner;
   webcamSizePct: number;
+  countdownSec?: number;
+  onCountdown?: (remaining: number) => void;
+  onDisplaySurface?: (surface: string | undefined) => void;
   onCameraStream?: (stream: MediaStream | null) => void;
   onTelemetry: (telemetry: UploadTelemetry) => void;
   onElapsedSec: (sec: number) => void;
@@ -60,6 +63,9 @@ export class LiveRecorderEngine {
   private tickWorker: Worker | null = null;
   private audioReaderCancel = false;
   private isRecording = false;
+  private isPaused = false;
+  private pauseStartedPerfMs = 0;
+  private pausedTotalMs = 0;
   private startPerfMs = 0;
   private frameIndex = 0;
   private lastFrameTimestampUs = -1;
@@ -135,7 +141,12 @@ export class LiveRecorderEngine {
       throw err;
     }
 
-    // 3. Set up GPU compositor
+    // 3. Set up GPU compositor & report captured surface (e.g. 'monitor' vs 'window' vs 'browser')
+    const screenTrack = this.screenStream.getVideoTracks()[0];
+    const displaySurface = (screenTrack?.getSettings() as MediaTrackSettings & { displaySurface?: string })
+      ?.displaySurface;
+    params.onDisplaySurface?.(displaySurface);
+
     this.compositor = new VideoCompositor(this.screenStream, this.cameraStream, {
       width: this.width,
       height: this.height,
@@ -145,6 +156,16 @@ export class LiveRecorderEngine {
     });
     await this.compositor.waitUntilReady();
     params.onPreviewCanvas(this.compositor.getCanvas());
+
+    // Optional 3-2-1 countdown after user clicks Share so they have time to switch to VS Code / clear throat
+    const countdown = params.countdownSec ?? 0;
+    if (countdown > 0) {
+      for (let rem = countdown; rem >= 1; rem--) {
+        params.onCountdown?.(rem);
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+      params.onCountdown?.(0);
+    }
 
     // 4. Create crash-safe OPFS session & Live HLS Uploader
     const videoId = generateVideoId();
@@ -229,6 +250,9 @@ export class LiveRecorderEngine {
 
     // 7. Start frame capture loop with wall-clock timestamps & forced keyframes every SEGMENT_DURATION_SEC
     this.isRecording = true;
+    this.isPaused = false;
+    this.pausedTotalMs = 0;
+    this.pauseStartedPerfMs = 0;
     this.startPerfMs = performance.now();
     this.frameIndex = 0;
     this.lastFrameTimestampUs = -1;
@@ -244,10 +268,10 @@ export class LiveRecorderEngine {
     // Use a bundled MV3-safe Web Worker timer so Chrome does not throttle FPS when switching away to VS Code / other tabs
     this.tickWorker = new Worker(new URL('./tick-worker.ts', import.meta.url), { type: 'module' });
     this.tickWorker.onmessage = () => {
-      if (!this.isRecording || !this.compositor || !this.videoEncoder) return;
+      if (!this.isRecording || this.isPaused || !this.compositor || !this.videoEncoder) return;
       if (this.videoEncoder.encodeQueueSize > 8) return; // Backpressure guard
 
-      const elapsedMs = performance.now() - this.startPerfMs;
+      const elapsedMs = performance.now() - this.startPerfMs - this.pausedTotalMs;
       params.onElapsedSec(elapsedMs / 1000);
 
       // Use real monotonic wall-clock microseconds so playback is ALWAYS 1.0x real-time even if FPS dips
@@ -279,6 +303,18 @@ export class LiveRecorderEngine {
     this.tickWorker.postMessage({ start: true, ms: frameIntervalMs });
 
     void chrome.runtime.sendMessage({ type: 'SET_RECORDING_BADGE', active: true }).catch(() => {});
+  }
+
+  pause(): void {
+    if (!this.isRecording || this.isPaused) return;
+    this.isPaused = true;
+    this.pauseStartedPerfMs = performance.now();
+  }
+
+  resume(): void {
+    if (!this.isRecording || !this.isPaused) return;
+    this.pausedTotalMs += performance.now() - this.pauseStartedPerfMs;
+    this.isPaused = false;
   }
 
   updateWebcamLayout(corner: WebcamCorner, sizePct: number, showBakedBubble?: boolean): void {
@@ -329,7 +365,7 @@ export class LiveRecorderEngine {
         while (!this.audioReaderCancel) {
           const { value, done } = await reader.read();
           if (done || !value) break;
-          if (!this.isRecording || !this.audioEncoder) {
+          if (!this.isRecording || this.isPaused || !this.audioEncoder) {
             value.close();
             continue;
           }
@@ -526,6 +562,34 @@ export class LiveRecorderEngine {
     }
 
     return this.uploader.finalize(this.thumbnailJpeg);
+  }
+
+  async discard(): Promise<void> {
+    this.isRecording = false;
+    this.isPaused = false;
+    this.audioReaderCancel = true;
+
+    if (this.tickWorker) {
+      this.tickWorker.postMessage({ start: false });
+      this.tickWorker.terminate();
+      this.tickWorker = null;
+    }
+
+    if (this.videoEncoder && this.videoEncoder.state !== 'closed') {
+      try { this.videoEncoder.close(); } catch { /* ignore */ }
+    }
+    if (this.audioEncoder && this.audioEncoder.state !== 'closed') {
+      try { this.audioEncoder.close(); } catch { /* ignore */ }
+    }
+
+    this.pendingVideoSamples = [];
+    this.pendingAudioSamples = [];
+    this.cleanupMedia();
+    void chrome.runtime.sendMessage({ type: 'SET_RECORDING_BADGE', active: false }).catch(() => {});
+
+    if (this.uploader) {
+      await this.uploader.discard();
+    }
   }
 
   private cleanupMedia(): void {

@@ -10,6 +10,7 @@ import {
   type WatchServiceConfig,
 } from '@youcap/shared';
 import { OpfsSessionStore, type OpfsSessionManifest } from './opfs';
+import { deleteVideoFolderPrefix, upsertVideoInIndex } from './storage';
 
 export interface UploadTelemetry {
   segmentsCreated: number;
@@ -32,6 +33,7 @@ export class LiveHlsUploader {
   private readonly queue: QueuedUploadTask[] = [];
   private running = false;
   private finalized = false;
+  private cancelled = false;
   private drainResolvers: Array<() => void> = [];
   private manifest!: OpfsSessionManifest;
   private telemetry: UploadTelemetry = {
@@ -131,7 +133,7 @@ export class LiveHlsUploader {
   }
 
   private async processQueue(): Promise<void> {
-    while (this.queue.length > 0) {
+    while (this.queue.length > 0 && !this.cancelled) {
       const task = this.queue.shift()!;
       this.telemetry.inFlight = 1;
       this.emitTelemetry();
@@ -149,7 +151,7 @@ export class LiveHlsUploader {
 
   private async uploadWithRetry(task: QueuedUploadTask): Promise<void> {
     let attempt = 0;
-    while (true) {
+    while (!this.cancelled) {
       try {
         const bytes = await this.opfs.readFile(task.filename);
         await this.s3.putObject(
@@ -287,17 +289,30 @@ export class LiveHlsUploader {
       manageSecret,
     };
 
-    // 4. Persist meta.json inside the user's R2 bucket (makes the bucket their cross-device library)
+    // 4. Persist meta.json inside the user's R2 bucket & update fast _index.json catalog
     await this.s3.putObject(
       this.objectKey('meta.json'),
       JSON.stringify(meta, null, 2),
       'application/json',
       'no-cache'
     );
+    await upsertVideoInIndex(this.storage, meta);
 
     // 5. Clean up local OPFS buffer
     await OpfsSessionStore.removeSession(this.opfs.videoId);
     return meta;
+  }
+
+  /**
+   * Cancels in-progress uploads, wipes local OPFS buffer, and cleans up any segments
+   * already uploaded to R2 for this discarded take.
+   */
+  async discard(): Promise<void> {
+    this.cancelled = true;
+    this.finalized = true;
+    this.queue.length = 0;
+    await OpfsSessionStore.removeSession(this.opfs.videoId);
+    await deleteVideoFolderPrefix(this.storage, this.opfs.videoId);
   }
 
   static publicPreviewUrl(storage: S3StorageConfig, videoId: string): string {
