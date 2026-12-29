@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "youcap-watch",
+  "name": "youcap",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-26",
   "observability": {
@@ -15,7 +15,7 @@
     {
       "binding": "DB",
       "database_name": "youcap-watch",
-      "database_id": "cb7e2277-3037-4f20-b079-9fdc355684f3",
+      "database_id": "e631e6c6-6024-4596-8083-3d65da5f29cf",
       "migrations_dir": "migrations"
     }
   ]

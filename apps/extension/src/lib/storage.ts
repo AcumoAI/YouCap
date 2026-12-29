@@ -14,7 +14,13 @@ const LIBRARY_CACHE_KEY = 'youcap_library_cache_v1';
 
 export const DEFAULT_WATCH_BASE_URL =
   (import.meta.env.VITE_WATCH_BASE_URL as string | undefined)?.trim() ||
-  'https://youcap-watch.jsigamony2003.workers.dev';
+  'https://youcap.acumo.workers.dev';
+
+const LEGACY_WATCH_BASE_URLS = new Set([
+  'https://youcap-watch.jsigamony2003.workers.dev',
+  'https://youcap-watch.youcap-watch-worker.workers.dev',
+  'https://youcap.acumoai.workers.dev',
+]);
 
 export const DEFAULT_SETTINGS: ExtensionSettings = {
   storage: null,
@@ -36,13 +42,17 @@ export async function loadSettings(): Promise<ExtensionSettings> {
     await chrome.storage.local.set({ [SETTINGS_KEY]: stored });
   }
   if (!stored) return { ...DEFAULT_SETTINGS };
+  const watchService = {
+    ...DEFAULT_SETTINGS.watchService,
+    ...(stored.watchService ?? {}),
+  };
+  if (LEGACY_WATCH_BASE_URLS.has(watchService.baseUrl)) {
+    watchService.baseUrl = DEFAULT_WATCH_BASE_URL;
+  }
   return {
     ...DEFAULT_SETTINGS,
     ...stored,
-    watchService: {
-      ...DEFAULT_SETTINGS.watchService,
-      ...(stored.watchService ?? {}),
-    },
+    watchService,
   };
 }
 
