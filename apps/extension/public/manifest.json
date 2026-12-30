@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "YouCap by Acumo AI — BYOS Screen Recorder",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "author": "Acumo AI",
   "homepage_url": "https://acumoai.com",
   "description": "Fast, zero-bloat Loom alternative by Acumo AI. Streams live HLS recordings straight to your own Cloudflare R2 or S3 bucket.",

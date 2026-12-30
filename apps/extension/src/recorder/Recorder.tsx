@@ -56,6 +56,7 @@ export function Recorder() {
   const previewCamStreamRef = useRef<MediaStream | null>(null);
   const pipHandleRef = useRef<FloatingBubbleHandle | null>(null);
   const pausedRef = useRef(false);
+  const stoppingRef = useRef(false);
 
   const refreshDevices = async () => {
     try {
@@ -248,10 +249,12 @@ export function Recorder() {
   };
 
   const handleDiscard = async () => {
+    if (stoppingRef.current) return;
     const engine = engineRef.current;
     if (!engine) return;
     engineRef.current = null;
     pausedRef.current = false;
+    stoppingRef.current = false;
     setIsPaused(false);
     setCountdownNum(0);
     pipHandleRef.current?.close();
@@ -277,6 +280,7 @@ export function Recorder() {
     setElapsedSec(0);
     setIsPaused(false);
     pausedRef.current = false;
+    stoppingRef.current = false;
     setCapturedSurface(undefined);
 
     let pipHandle: FloatingBubbleHandle | null = null;
@@ -346,8 +350,10 @@ export function Recorder() {
   };
 
   const handleStop = async () => {
+    if (stoppingRef.current) return;
     const engine = engineRef.current;
     if (!engine) return;
+    stoppingRef.current = true;
     setStatus('finalizing');
     pausedRef.current = false;
     setIsPaused(false);
@@ -365,10 +371,14 @@ export function Recorder() {
       setCopied(true);
       setTimeout(() => setCopied(false), 2500);
     } catch (err) {
+      engineRef.current = null;
       pipHandleRef.current?.close();
       pipHandleRef.current = null;
       setError(err instanceof Error ? err.message : 'Failed to finalize recording');
       setStatus('idle');
+      void OpfsSessionStore.listRecoverableSessions().then(setRecoverable);
+    } finally {
+      stoppingRef.current = false;
     }
   };
 

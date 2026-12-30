@@ -19,6 +19,8 @@ async function getSessionsRoot(): Promise<FileSystemDirectoryHandle> {
 }
 
 export class OpfsSessionStore {
+  private manifestWriteQueue: Promise<void> = Promise.resolve();
+
   private constructor(
     public readonly videoId: string,
     private readonly dirHandle: FileSystemDirectoryHandle
@@ -71,8 +73,13 @@ export class OpfsSessionStore {
   async writeFile(filename: string, bytes: Uint8Array): Promise<void> {
     const fileHandle = await this.dirHandle.getFileHandle(filename, { create: true });
     const writable = await fileHandle.createWritable();
-    await writable.write(new Uint8Array(bytes));
-    await writable.close();
+    try {
+      await writable.write(new Uint8Array(bytes));
+      await writable.close();
+    } catch (err) {
+      await writable.abort().catch(() => {});
+      throw err;
+    }
   }
 
   async readFile(filename: string): Promise<Uint8Array> {
@@ -85,9 +92,15 @@ export class OpfsSessionStore {
     await this.dirHandle.removeEntry(filename).catch(() => {});
   }
 
-  async writeManifest(manifest: OpfsSessionManifest): Promise<void> {
+  writeManifest(manifest: OpfsSessionManifest): Promise<void> {
+    // Snapshot immediately and serialize writes to session.json so concurrent
+    // recording + upload updates never race on Chromium OPFS swap files.
     const encoded = new TextEncoder().encode(JSON.stringify(manifest));
-    await this.writeFile('session.json', encoded);
+    const run = this.manifestWriteQueue
+      .catch(() => {})
+      .then(() => this.writeFile('session.json', encoded));
+    this.manifestWriteQueue = run;
+    return run;
   }
 
   async readManifest(): Promise<OpfsSessionManifest | null> {

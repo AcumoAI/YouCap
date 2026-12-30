@@ -28,12 +28,29 @@ interface QueuedUploadTask {
   segmentIndex?: number;
 }
 
+const LIVE_PLAYLIST_MIN_INTERVAL_MS = 1500;
+const FINAL_PLAYLIST_COOLDOWN_MS = 1200;
+const MAX_MISSING_FILE_RETRIES = 3;
+
+function isNotFoundError(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'name' in err &&
+    (err as { name?: unknown }).name === 'NotFoundError'
+  );
+}
+
 export class LiveHlsUploader {
   private readonly s3: S3Client;
   private readonly queue: QueuedUploadTask[] = [];
+  private enqueueChain: Promise<void> = Promise.resolve();
   private running = false;
+  private finalizing = false;
   private finalized = false;
   private cancelled = false;
+  private lastLivePlaylistPutMs = 0;
+  private livePlaylistPromise: Promise<void> | null = null;
   private drainResolvers: Array<() => void> = [];
   private manifest!: OpfsSessionManifest;
   private telemetry: UploadTelemetry = {
@@ -68,37 +85,52 @@ export class LiveHlsUploader {
     return buildObjectKey(this.storage, `${this.opfs.videoId}/${filename}`);
   }
 
-  async enqueueInitSegment(bytes: Uint8Array): Promise<void> {
-    await this.opfs.writeFile('init.mp4', bytes);
-    this.manifest.hasInitSegment = true;
-    await this.opfs.writeManifest(this.manifest);
+  enqueueInitSegment(bytes: Uint8Array): Promise<void> {
+    const op = this.enqueueChain
+      .catch(() => {})
+      .then(async () => {
+        if (this.cancelled) return;
+        await this.opfs.writeFile('init.mp4', bytes);
+        this.manifest.hasInitSegment = true;
+        await this.opfs.writeManifest(this.manifest);
 
-    this.queue.push({
-      filename: 'init.mp4',
-      contentType: 'video/mp4',
-      cacheControl: 'public, max-age=31536000, immutable',
-      isInit: true,
-    });
-    this.kickWorker();
+        this.queue.push({
+          filename: 'init.mp4',
+          contentType: 'video/mp4',
+          cacheControl: 'public, max-age=31536000, immutable',
+          isInit: true,
+        });
+        this.kickWorker();
+      });
+    this.enqueueChain = op;
+    return op;
   }
 
-  async enqueueMediaSegment(index: number, bytes: Uint8Array, durationSec: number): Promise<void> {
+  enqueueMediaSegment(index: number, bytes: Uint8Array, durationSec: number): Promise<void> {
     const filename = `seg-${String(index).padStart(5, '0')}.m4s`;
-    await this.opfs.writeFile(filename, bytes);
+    const op = this.enqueueChain
+      .catch(() => {})
+      .then(async () => {
+        if (this.cancelled) return;
+        await this.opfs.writeFile(filename, bytes);
 
-    this.manifest.segments.push({ filename, durationSec, uploaded: false });
-    await this.opfs.writeManifest(this.manifest);
+        const segmentIndex =
+          this.manifest.segments.push({ filename, durationSec, uploaded: false }) - 1;
+        await this.opfs.writeManifest(this.manifest);
 
-    this.telemetry.segmentsCreated = this.manifest.segments.length;
-    this.emitTelemetry();
+        this.telemetry.segmentsCreated = this.manifest.segments.length;
+        this.emitTelemetry();
 
-    this.queue.push({
-      filename,
-      contentType: 'video/iso.segment',
-      cacheControl: 'public, max-age=31536000, immutable',
-      segmentIndex: this.manifest.segments.length - 1,
-    });
-    this.kickWorker();
+        this.queue.push({
+          filename,
+          contentType: 'video/iso.segment',
+          cacheControl: 'public, max-age=31536000, immutable',
+          segmentIndex,
+        });
+        this.kickWorker();
+      });
+    this.enqueueChain = op;
+    return op;
   }
 
   /**
@@ -142,6 +174,23 @@ export class LiveHlsUploader {
 
       this.telemetry.inFlight = 0;
       this.emitTelemetry();
+
+      // Best-effort live EVENT playlist publish:
+      // - Kept strictly outside uploadWithRetry so a failed/throttled index.m3u8 PUT
+      //   can never retry reading an already-deleted segment file.
+      // - Skipped while catching up on a backlog or while finalizing, and throttled
+      //   to avoid hitting Cloudflare R2's 1 write/sec per-key limit on index.m3u8.
+      if (
+        !this.cancelled &&
+        !this.finalizing &&
+        !this.finalized &&
+        this.queue.length === 0 &&
+        this.manifest.uploadedInit &&
+        this.telemetry.segmentsUploaded > 0 &&
+        Date.now() - this.lastLivePlaylistPutMs >= LIVE_PLAYLIST_MIN_INTERVAL_MS
+      ) {
+        await this.publishLivePlaylistBestEffort();
+      }
     }
 
     this.running = false;
@@ -149,48 +198,65 @@ export class LiveHlsUploader {
     resolvers.forEach((r) => r());
   }
 
+  private isTaskAlreadyUploaded(task: QueuedUploadTask): boolean {
+    if (task.isInit) return this.manifest.uploadedInit;
+    if (task.segmentIndex !== undefined) {
+      return Boolean(this.manifest.segments[task.segmentIndex]?.uploaded);
+    }
+    return false;
+  }
+
   private async uploadWithRetry(task: QueuedUploadTask): Promise<void> {
     let attempt = 0;
+    let missingFileAttempts = 0;
+    let objectUploaded = this.isTaskAlreadyUploaded(task);
+
     while (!this.cancelled) {
       try {
-        const bytes = await this.opfs.readFile(task.filename);
-        await this.s3.putObject(
-          this.objectKey(task.filename),
-          bytes,
-          task.contentType,
-          task.cacheControl
-        );
+        if (!objectUploaded) {
+          let bytes: Uint8Array;
+          try {
+            bytes = await this.opfs.readFile(task.filename);
+          } catch (readErr) {
+            if (isNotFoundError(readErr)) {
+              if (this.isTaskAlreadyUploaded(task)) {
+                return;
+              }
+              missingFileAttempts++;
+              if (missingFileAttempts >= MAX_MISSING_FILE_RETRIES) {
+                this.telemetry.lastError = `Skipped missing local file ${task.filename}`;
+                this.emitTelemetry();
+                return;
+              }
+            }
+            throw readErr;
+          }
 
-        this.telemetry.bytesUploaded += bytes.byteLength;
-        this.telemetry.lastError = null;
+          await this.s3.putObject(
+            this.objectKey(task.filename),
+            bytes,
+            task.contentType,
+            task.cacheControl
+          );
 
-        if (task.isInit) {
-          this.manifest.uploadedInit = true;
-        } else if (task.segmentIndex !== undefined && this.manifest.segments[task.segmentIndex]) {
-          this.manifest.segments[task.segmentIndex]!.uploaded = true;
-          this.telemetry.segmentsUploaded = this.manifest.segments.filter((s) => s.uploaded).length;
+          objectUploaded = true;
+          this.telemetry.bytesUploaded += bytes.byteLength;
+          this.telemetry.lastError = null;
+
+          if (task.isInit) {
+            this.manifest.uploadedInit = true;
+          } else if (task.segmentIndex !== undefined && this.manifest.segments[task.segmentIndex]) {
+            this.manifest.segments[task.segmentIndex]!.uploaded = true;
+            this.telemetry.segmentsUploaded = this.manifest.segments.filter((s) => s.uploaded).length;
+          }
+          this.emitTelemetry();
         }
 
         await this.opfs.writeManifest(this.manifest);
         await this.opfs.deleteFile(task.filename);
-
-        // Publish live EVENT playlist after every uploaded segment (never overwrite once finalized to VOD)
-        if (!this.finalized && this.manifest.uploadedInit && this.telemetry.segmentsUploaded > 0) {
-          const uploadedSegs = this.manifest.segments.filter((s) => s.uploaded);
-          const playlist = buildHlsPlaylist({
-            initSegmentFilename: 'init.mp4',
-            segments: uploadedSegs,
-            ended: false,
-          });
-          await this.s3.putObject(
-            this.objectKey('index.m3u8'),
-            playlist,
-            'application/vnd.apple.mpegurl',
-            'no-store'
-          );
-        }
         return;
       } catch (err) {
+        if (this.cancelled) return;
         attempt++;
         const msg = err instanceof Error ? err.message : String(err);
         this.telemetry.lastError = `Retry #${attempt}: ${msg}`;
@@ -201,6 +267,64 @@ export class LiveHlsUploader {
     }
   }
 
+  private async publishLivePlaylistBestEffort(): Promise<void> {
+    if (this.cancelled || this.finalizing || this.finalized) return;
+    const uploadedSegs = this.manifest.segments.filter((s) => s.uploaded);
+    if (!this.manifest.uploadedInit || uploadedSegs.length === 0) return;
+
+    const playlist = buildHlsPlaylist({
+      initSegmentFilename: 'init.mp4',
+      segments: uploadedSegs,
+      ended: false,
+    });
+
+    const putOp = (async () => {
+      try {
+        this.lastLivePlaylistPutMs = Date.now();
+        await this.s3.putObject(
+          this.objectKey('index.m3u8'),
+          playlist,
+          'application/vnd.apple.mpegurl',
+          'no-store'
+        );
+      } catch {
+        // Non-fatal during live recording: finalize() writes the authoritative VOD playlist
+      } finally {
+        this.lastLivePlaylistPutMs = Date.now();
+      }
+    })();
+
+    this.livePlaylistPromise = putOp;
+    try {
+      await putOp;
+    } finally {
+      if (this.livePlaylistPromise === putOp) {
+        this.livePlaylistPromise = null;
+      }
+    }
+  }
+
+  private async putObjectWithRetry(
+    key: string,
+    body: Uint8Array | string,
+    contentType: string,
+    cacheControl: string,
+    maxAttempts = 5
+  ): Promise<string> {
+    let lastErr: unknown;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        return await this.s3.putObject(key, body, contentType, cacheControl);
+      } catch (err) {
+        lastErr = err;
+        if (attempt === maxAttempts || this.cancelled) throw err;
+        const backoffMs = Math.min(8_000, 500 * Math.pow(2, attempt - 1));
+        await new Promise((resolve) => setTimeout(resolve, backoffMs));
+      }
+    }
+    throw lastErr;
+  }
+
   async waitForAllUploads(): Promise<void> {
     if (!this.running && this.queue.length === 0) return;
     await new Promise<void>((resolve) => {
@@ -209,12 +333,23 @@ export class LiveHlsUploader {
   }
 
   async finalize(thumbnailJpeg?: Uint8Array): Promise<VideoMeta> {
+    this.finalizing = true;
+    await this.enqueueChain.catch(() => {});
     await this.waitForAllUploads();
+    if (this.livePlaylistPromise) {
+      await this.livePlaylistPromise.catch(() => {});
+    }
     this.finalized = true;
 
     const uploadedSegs = this.manifest.segments.filter((s) => s.uploaded);
     if (!this.manifest.uploadedInit || uploadedSegs.length === 0) {
       throw new Error('Recording has no uploaded segments to finalize');
+    }
+
+    // Respect Cloudflare R2's 1 write/sec per-key limit if a live index.m3u8 PUT just ran
+    const sinceLivePlaylist = Date.now() - this.lastLivePlaylistPutMs;
+    if (this.lastLivePlaylistPutMs > 0 && sinceLivePlaylist < FINAL_PLAYLIST_COOLDOWN_MS) {
+      await new Promise((resolve) => setTimeout(resolve, FINAL_PLAYLIST_COOLDOWN_MS - sinceLivePlaylist));
     }
 
     // 1. Write final VOD playlist (#EXT-X-ENDLIST)
@@ -223,7 +358,7 @@ export class LiveHlsUploader {
       segments: uploadedSegs,
       ended: true,
     });
-    const manifestUrl = await this.s3.putObject(
+    const manifestUrl = await this.putObjectWithRetry(
       this.objectKey('index.m3u8'),
       vodPlaylist,
       'application/vnd.apple.mpegurl',
@@ -233,7 +368,7 @@ export class LiveHlsUploader {
     // 2. Upload thumbnail if captured
     let thumbnailUrl = '';
     if (thumbnailJpeg && thumbnailJpeg.byteLength > 0) {
-      thumbnailUrl = await this.s3.putObject(
+      thumbnailUrl = await this.putObjectWithRetry(
         this.objectKey('thumbnail.jpg'),
         thumbnailJpeg,
         'image/jpeg',
@@ -290,7 +425,7 @@ export class LiveHlsUploader {
     };
 
     // 4. Persist meta.json inside the user's R2 bucket & update fast _index.json catalog
-    await this.s3.putObject(
+    await this.putObjectWithRetry(
       this.objectKey('meta.json'),
       JSON.stringify(meta, null, 2),
       'application/json',
@@ -309,8 +444,10 @@ export class LiveHlsUploader {
    */
   async discard(): Promise<void> {
     this.cancelled = true;
+    this.finalizing = true;
     this.finalized = true;
     this.queue.length = 0;
+    await this.enqueueChain.catch(() => {});
     await OpfsSessionStore.removeSession(this.opfs.videoId);
     await deleteVideoFolderPrefix(this.storage, this.opfs.videoId);
   }
